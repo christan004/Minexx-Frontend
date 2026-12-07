@@ -1,160 +1,221 @@
-import React, { useEffect, useContext, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Accordion, ListGroup, Nav } from 'react-bootstrap';
-import 'lightgallery/css/lightgallery.css';
-import 'lightgallery/css/lg-zoom.css';
-import 'lightgallery/css/lg-thumbnail.css';
+import React, { useContext, useEffect, useState } from 'react';
+import { isSupervisor } from '../../../services/reviewAccess';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { Button } from 'react-bootstrap';
+import { toast } from 'react-toastify';
 import { ThemeContext } from '../../../context/ThemeContext';
-import { assessmentHeaders } from '../../../config';
+import axiosInstance from '../../../services/AxiosInstance';
 import { translations } from './AssessmentTranslation';
 
+const sections = [
+  ['Site information', ['site_name', 'site_code', 'province', 'district', 'territory', 'chiefdom', 'gps_latitude', 'gps_longitude', 'altitude_m']],
+  ['Permits and ownership', ['permit_type', 'Mine/Concession Name', 'permit_number', 'permit_holder', 'cooperative_name', 'cooperative_reg_no', 'inspector_name']],
+  ['Production', ['main_minerals', 'Grade', 'extraction_methods', 'miners_total', 'miners_men', 'miners_women', 'miners_registered', 'daily_production_kg', 'monthly_production_min_t', 'monthly_production_max_t', 'processing_methods', 'equipment_used']],
+  // Each OECD factor: presence, details, then the report template's risk level and notes.
+  ['Compliance and rights', ['armed_groups', 'illegal_taxation', 'child_labor', 'human_rights', 'security_support', 'corruption', 'money_laundering']
+    .flatMap((factor) => [`${factor}_status`, `${factor}_status_details`, `${factor}_risk`, `${factor}_notes`])],
+  ['Safety and traceability', ['ppe_status', 'ppe_findings', 'pit_stability_status', 'pit_stability_findings', 'chemicals_status', 'chemicals_findings', 'mine_water_status', 'mine_water_findings', 'emergency_status', 'emergency_findings', 'tagging_status', 'pit_register_status', 'transport_documents', 'fraud_indicators', 'compliance_level']],
+  ['Conclusion and sign-off', ['agent_recommendations', 'evaluator_name', 'evaluator_title', 'evaluation_date', 'approver_name', 'approver_title', 'approval_date']]
+];
+
+// Report template fields that exist only where the database has their columns.
+const OPTIONAL_FIELDS = new Set([
+  ...['armed_groups', 'illegal_taxation', 'child_labor', 'human_rights', 'security_support', 'corruption', 'money_laundering'].flatMap((factor) => [`${factor}_risk`, `${factor}_notes`]),
+  'agent_recommendations', 'evaluator_name', 'evaluator_title', 'evaluation_date', 'approver_name', 'approver_title', 'approval_date'
+]);
+const DATE_FIELDS = new Set(['evaluation_date', 'approval_date']);
+const RISK_LEVELS = ['High', 'Medium', 'Low'];
+const shownFields = (fields, record) => fields.filter((field) => !OPTIONAL_FIELDS.has(field) || Object.prototype.hasOwnProperty.call(record || {}, field));
+const dateValue = (value) => (value ? String(value).slice(0, 10) : '');
+
+const selectOptions = {
+  permit_type: ['PE', 'PER', 'ZEA', 'NONE'],
+  armed_groups_status: ['Yes', 'No'],
+  illegal_taxation_status: ['Yes', 'No'],
+  child_labor_status: ['Yes', 'No'],
+  human_rights_status: ['Yes', 'No'],
+  security_support_status: ['Yes', 'No'],
+  corruption_status: ['Yes', 'No'],
+  money_laundering_status: ['Yes', 'No'],
+  ppe_status: ['Adequate', 'Partial', 'None'],
+  pit_stability_status: ['Secure', 'At risk', 'Moderate', 'Critical'],
+  chemicals_status: ['Controlled', 'Dangerous', 'None'],
+  mine_water_status: ['Managed', 'Uncontrolled', 'Pollution', 'None'],
+  emergency_status: ['Available', 'Absent'],
+  tagging_status: ['Yes - Tagging Active', 'Partial', 'Not Deployed'],
+  pit_register_status: ['Up-to-date register', 'Irregular', 'No register'],
+  compliance_level: ['Green', 'Orange', 'Red'],
+  ...Object.fromEntries(['armed_groups', 'illegal_taxation', 'child_labor', 'human_rights', 'security_support', 'corruption', 'money_laundering'].map((factor) => [`${factor}_risk`, RISK_LEVELS]))
+};
+
+const multiSelectOptions = {
+  main_minerals: ['Cassiterite', 'Coltan', 'Wolframite', 'Copper/Cobalt'],
+  extraction_methods: ['Underground Mining', 'Surface Mining or open pit', 'In situ leach', 'Placer Mining'],
+  transport_documents: ['Official escort/LB', 'Minexx Tag sheets', 'Missing'],
+  fraud_indicators: ['No anomalies', 'Weight discrepancy', 'Suspicious origin']
+};
+
+const labelFor = (field) => field === 'Mine/Concession Name'
+  ? field
+  : field.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+
 const Assessment = ({ language, country }) => {
-  const t = (key) => {
-    if (!translations[language]) {
-      console.warn(`Translation for language "${language}" not found`);
-      return key;
-    }
-    return translations[language][key] || key;
-  };
-
-  const headers = [
-    t('General Information'),
-    t('Legitimacy'),
-    t('Human & Workers Rights'),
-    t('Societal Welfare/Security'),
-    t('Company Governance'),
-    t('Chain of Custody/Traceability/Tracking'),
-    t('Environment'),
-    t('Community Impact')
-  ];
-
-  const translatedHeaders = headers.map(header => t(header));
-
-  const indexes = ['general', 'legitimacy', 'rights', 'welfare', 'governance', 'traceability', 'environment', 'community'];
-  const slices = [
-    { start: 1, end: assessmentHeaders.indexOf(`LEGITIMACY`) },
-    { start: assessmentHeaders.indexOf(`LEGITIMACY`) + 1, end: assessmentHeaders.indexOf(`HUMAN AND WORKERS RIGTHS`) },
-    { start: assessmentHeaders.indexOf(`HUMAN AND WORKERS RIGTHS`) + 1, end: assessmentHeaders.indexOf(`SOCIETAL WELFARE / SECURITY`) },
-    { start: assessmentHeaders.indexOf(`SOCIETAL WELFARE / SECURITY`) + 1, end: assessmentHeaders.indexOf(`COMPANY GOVERNANCE`) },
-    { start: assessmentHeaders.indexOf(`COMPANY GOVERNANCE`) + 1, end: assessmentHeaders.indexOf(`CHAIN OF CUSTODY/Traceability/Tracking`) },
-    { start: assessmentHeaders.indexOf(`CHAIN OF CUSTODY/Traceability/Tracking`) + 1, end: assessmentHeaders.indexOf(`ENVIRONMENT`) },
-    { start: assessmentHeaders.indexOf(`ENVIRONMENT`) + 1, end: assessmentHeaders.indexOf(`COMMUNITY IMPACT (Beyond CSR: Minexx Category)`) },
-    { start: assessmentHeaders.indexOf(`COMMUNITY IMPACT (Beyond CSR: Minexx Category)`) + 1 },
-  ];
-
-  const [slice, setSlice] = useState(slices[0]);
-  const [index, setIndex] = useState(0);
+  const t = (key) => translations[language]?.[key] || key;
   const { changeTitle } = useContext(ThemeContext);
-  const assessment = JSON.parse(localStorage.getItem(`assessment`));
+  const location = useLocation();
+  const { assessmentId: routeAssessmentId } = useParams();
+  const [assessment, setAssessment] = useState(() => {
+    if (routeAssessmentId) return { id: Number(routeAssessmentId) };
+    if (location.state?.assessment) return location.state.assessment;
+    try { return JSON.parse(localStorage.getItem('assessment') || 'null'); }
+    catch (_) { return null; }
+  });
+  const [draft, setDraft] = useState({});
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const user = JSON.parse(localStorage.getItem('_authUsr') || '{}');
+  const isApprover = isSupervisor(user);
+  const canEditAssessment = isApprover || Boolean(assessment?.canEdit);
+  const canResubmitAssessment = isApprover || Boolean(assessment?.canResubmit);
+  const [loadingAssessment, setLoadingAssessment] = useState(Boolean(assessment?.id));
+  const [finalized, setFinalized] = useState(false);
 
   useEffect(() => {
-    changeTitle(t('Assessment Details | Minexx'));
-  }, [language, country]);
+    if (!assessment?.id) { setLoadingAssessment(false); return; }
+    let active = true;
+    axiosInstance.get(`assessments/${assessment.id}`).then(async (response) => {
+      if (!active) return;
+      setAssessment(response.data.assessment);
+      localStorage.setItem('assessment', JSON.stringify(response.data.assessment));
+      if (String(response.data.assessment.Status || '').toLowerCase() === 'approved') {
+        try {
+          const signing = await axiosInstance.get(`assessment-document/${response.data.assessment.id}/signing-state`);
+          if (active) setFinalized(Boolean(signing.data.workflow.canDownload));
+        } catch (_) { /* Approval and read-only report access remain available if signing state is not initialized. */ }
+      }
+    }).catch((error) => {
+      if (active) { setAssessment(null); toast.error(error.response?.data?.message || 'This assessment is unavailable.'); }
+    }).finally(() => { if (active) setLoadingAssessment(false); });
+    return () => { active = false; };
+  }, []);
 
-  // Function to determine file type based on ID or extension
-  const getFileType = (fileId) => {
-    // Check if it's a PDF (either by ID format or if you have extension info)
-    if (fileId && fileId.includes('_') && !fileId.match(/\.(jpg|jpeg|png|gif)$/i)) {
-      return 'pdf';
-    }
-    return 'image';
+  useEffect(() => { changeTitle(t('Assessment Details | Minexx')); }, [language, country]);
+
+  const startEditing = () => {
+    setDraft(Object.fromEntries(sections.flatMap(([, fields]) => shownFields(fields, assessment)).map((field) => [
+      field,
+      multiSelectOptions[field]
+        ? String(assessment?.[field] ?? '').split(',').map((value) => value.trim()).filter(Boolean)
+        : DATE_FIELDS.has(field) ? dateValue(assessment?.[field]) : assessment?.[field] ?? ''
+    ])));
+    setEditing(true);
   };
 
-  // Function to render appropriate attachment viewer based on file type
-  const renderAttachment = (fileId) => {
-    const fileType = getFileType(fileId);
-    
-    if (fileType === 'pdf') {
-      // For PDFs - render embedded PDF viewer or link
-      return (
-        <div className="pdf-container">
-          <iframe 
-            src={`https://drive.google.com/file/d/${fileId}/preview`} 
-            width="100%" 
-            height="500" 
-            style={{ border: 'none' }}
-            title="PDF Document"
-          ></iframe>
-          <div className="mt-2">
-            <a 
-              href={`https://drive.google.com/file/d/${fileId}/view`} 
-              target="_blank" 
-              rel="noopener noreferrer" 
-              className="btn btn-primary btn-sm"
-            >
-              {t('Open PDF in new tab')}
-            </a>
-          </div>
-        </div>
-      );
-    } else {
-      // For images - render as before
-      return (
-        <img 
-          alt={t('Attachment')} 
-          src={`https://lh3.googleusercontent.com/d/${fileId}=w2160?authuser=0`} 
-          className="img-fluid" 
-        />
-      );
-    }
+  const saveAssessment = async () => {
+    if (!assessment?.id) {
+      toast.error('This assessment has no record ID and cannot be updated. Reload the assessment list.');
+      return;
+    } 
+    const changes = Object.fromEntries(Object.entries(draft).filter(([field, value]) => {
+      const nextValue = Array.isArray(value) ? value.join(',') : value;
+      const currentValue = Array.isArray(value)
+        ? String(assessment[field] ?? '').split(',').map((item) => item.trim()).join(',')
+        : DATE_FIELDS.has(field) ? dateValue(assessment[field]) : assessment[field] ?? '';
+      return nextValue !== currentValue;
+    }));
+    const isTraceAgentResubmission = !isApprover && assessment.Status === 'Disapproved' && assessment.canResubmit;
+    if (isTraceAgentResubmission) changes.Status = 'Pending';
+    if (!Object.keys(changes).length) { setEditing(false); return; }
+    setSaving(true);
+    try {
+      const response = await axiosInstance.patch(`assessments/${assessment.id}`, changes);
+      const updated = response.data.assessment;
+      setAssessment(updated);
+      localStorage.setItem('assessment', JSON.stringify(updated));
+      setEditing(false);
+      if (isTraceAgentResubmission) {
+        if (response.data.notification?.sent) toast.success('Assessment corrected and resubmitted. Supervisor notification sent.');
+        else toast.warning('Assessment resubmitted, but the supervisor notification was not sent.');
+      } else toast.success('Assessment updated successfully.');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to update assessment.');
+    } finally { setSaving(false); }
+  };
+
+  const resubmitAssessment = async () => {
+    if (!assessment?.id || !canResubmitAssessment || assessment.Status !== 'Disapproved') return;
+    setSaving(true);
+    try {
+      const response = await axiosInstance.patch(`assessments/${assessment.id}`, { Status: 'Pending' });
+      setAssessment(response.data.assessment);
+      localStorage.setItem('assessment', JSON.stringify(response.data.assessment));
+      if (response.data.notification?.sent) toast.success('Report resubmitted. Responsible Sourcing notification sent.');
+      else toast.warning('Report returned to Pending. Responsible Sourcing notification was not sent; check Email Configuration and SMTP settings.');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to resubmit this assessment.');
+    } finally { setSaving(false); }
   };
 
   return (
     <div>
-      <div className="row page-titles">
-        <ol className="breadcrumb">
-          <li className="breadcrumb-item active"><Link to={"/overview"}>{t("Dashboard")}</Link></li>
-          <li className="breadcrumb-item"><Link to={"/mines"}>{t("Mines")}</Link></li>
-          <li className="breadcrumb-item"><Link to={""}>{t("AssessmentDetails")}</Link></li>
-        </ol>
-      </div>
-      <div className="row">
-        <div className="col-xl-3">
-          <ListGroup className="mb-4" id="list-tab">
-            {translatedHeaders.map((item, i) => (
-              <ListGroup.Item key={i} onClick={() => { setIndex(i); setSlice(slices[i]); }} action href={`#${i}`}>
-                {item}
-              </ListGroup.Item>
-            ))}
-          </ListGroup>
-        </div>
-
-        <div className='col-9'>
-          <div className='card'>
-            <div className='card-body'>
-              <div className='row'>
-                <div className='col-12'>
-                  <Accordion className="accordion accordion-primary" defaultActiveKey="0">
-                    {assessmentHeaders.slice(slice.start, slice.end).filter((x, i) => assessment[indexes[index]][i]).length > 0 ? 
-                      assessmentHeaders.slice(slice.start, slice.end).map((h, i) => 
-                        assessment[indexes[index]][i] && !h.includes('ID Number') && !h.includes('Mine/Concession Name') ? (
-                          <Accordion.Item className="accordion-item" key={i} eventKey={i}>
-                            <Accordion.Header className="accordion-header rounded-lg">
-                              {t(h)}
-                            </Accordion.Header>
-                            <Accordion.Collapse eventKey={i}>
-                              <div className="accordion-body">
-                                {h.includes('Proof Details') ||
-                                h.includes('Image') ||
-                                h.includes('Photo') ||
-                                h.includes('Attachment') ||
-                                h.includes('Pictures') ?
-                                  renderAttachment(assessment[indexes[index]][i]) : 
-                                  <p>{assessment[indexes[index]][i]}</p>}
-                              </div>
-                            </Accordion.Collapse>
-                          </Accordion.Item>
-                        ) : null
-                      ) : 
-                      <p className='font-w200 text-center'>{t('No information recorded')}</p>
-                    }
-                  </Accordion>
-                </div>
-              </div>
+      <div className="row page-titles"><ol className="breadcrumb">
+        <li className="breadcrumb-item active"><Link to="/overview">{t('Dashboard')}</Link></li>
+        <li className="breadcrumb-item"><Link to="/mines">{t('Mines')}</Link></li>
+        <li className="breadcrumb-item">{t('AssessmentDetails')}</li>
+      </ol></div>
+      {loadingAssessment ? <div className="text-muted">Loading assessment…</div> : !assessment ? <div className="alert alert-warning">Assessment details are unavailable or have not been approved. Return to the mine and open an approved report.</div> : (
+        <>
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h3>{assessment.site_name || t('Assessment Details')}</h3>
+            <div className="d-flex gap-2 flex-wrap">
+              {isApprover && String(assessment.Status || '').toLowerCase() === 'approved' && <Button as={Link} to={`/assessment-document-signing/${assessment.id}`} variant="outline-primary">Add E-Signature, Stamp &amp; Export PDF</Button>}
+              {canEditAssessment && !editing && !finalized && <Button onClick={startEditing}>{!isApprover && assessment.Status === 'Disapproved' ? 'Correct assessment' : 'Edit assessment'}</Button>}
+              {canResubmitAssessment && !editing && assessment.Status === 'Disapproved' && <Button variant="warning" onClick={resubmitAssessment} disabled={saving}>{saving ? 'Resubmitting…' : 'Resubmit for review'}</Button>}
+              {isApprover && finalized && <span className="badge bg-success">Finalized .</span>}
+              {canEditAssessment && editing && <div className="d-flex gap-2">
+              <Button variant="secondary" onClick={() => setEditing(false)} disabled={saving}>Cancel</Button>
+              <Button onClick={saveAssessment} disabled={saving}>{saving ? 'Saving…' : !isApprover && assessment.Status === 'Disapproved' ? 'Save and resubmit' : 'Save changes'}</Button>
+            </div>}
+           
             </div>
           </div>
-        </div>
-      </div>
+          {sections.map(([section, sectionFields]) => [section, shownFields(sectionFields, assessment)]).filter(([, fields]) => fields.length).map(([section, fields]) => <div className="card mb-3" key={section}>
+            <div className="card-header"><h4 className="card-title mb-0">{t(section)}</h4></div>
+            <div className="card-body"><div className="row">
+              {fields.map((field) => <div className="col-md-6 mb-3" key={field}>
+                <label className="form-label" htmlFor={`assessment-${field}`}>{t(labelFor(field))}</label>
+                {editing ? multiSelectOptions[field] ? (
+                  <>
+                    <select id={`assessment-${field}`} className="form-select" multiple
+                      value={draft[field] ?? []}
+                      onChange={(event) => setDraft((current) => ({
+                        ...current,
+                        [field]: Array.from(event.target.selectedOptions, (option) => option.value)
+                      }))}>
+                      {multiSelectOptions[field].map((option) => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                    <small className="text-muted">Select all that apply.</small>
+                  </>
+                ) : selectOptions[field] ? (
+                  <select id={`assessment-${field}`} className="form-select" value={draft[field] ?? ''}
+                    onChange={(event) => setDraft((current) => ({ ...current, [field]: event.target.value }))}>
+                    <option value="">Select an option</option>
+                    {/* Keep a stored value that is not one of the listed options. */}
+                    {draft[field] && !selectOptions[field].includes(draft[field]) && <option value={draft[field]}>{draft[field]}</option>}
+                    {selectOptions[field].map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select>
+                ) : DATE_FIELDS.has(field) ? (
+                  <input id={`assessment-${field}`} type="date" className="form-control" value={draft[field] ?? ''}
+                    onChange={(event) => setDraft((current) => ({ ...current, [field]: event.target.value }))} />
+                ) : (
+                  <textarea id={`assessment-${field}`} className="form-control" rows={1}
+                    value={draft[field] ?? ''} onChange={(event) => setDraft((current) => ({ ...current, [field]: event.target.value }))} />
+                ) : <div className="form-control-plaintext">{DATE_FIELDS.has(field) ? dateValue(assessment[field]) || '—' : assessment[field] ?? '—'}</div>}
+              </div>)}
+            </div></div>
+          </div>)}
+        </>
+      )}
     </div>
   );
 };

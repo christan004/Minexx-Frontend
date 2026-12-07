@@ -2,6 +2,8 @@ import React, { useState, useEffect, useContext,useMemo } from 'react';
 import { Table, Modal, Spinner } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { ThemeContext } from '../../context/ThemeContext';
+import SubmissionDecision from './SubmissionDecision';
+import { isReviewOwner } from '../../services/reviewAccess';
 import { toast } from 'react-toastify';
 import axiosInstance from '../../services/AxiosInstance';
 import { useDispatch } from 'react-redux';
@@ -12,7 +14,6 @@ import { translations } from './Reportstranslation';
 const imageColumns = new Set(['Picture']);
 const fileColumns  = new Set(['Purchase Sheet', 'Assay Report', 'Holding Certificate']);
 const dateColumns  = new Set(['Delivery Date', 'Processing Date', 'Payment Date']);
-const ADMIN_EMAILS = ['beda@minexx.email', 'info@minexx.co'];
 const CAN_VERIFY=['beda@minexx.email', 'b.akaffou@minexx.co'];
 const DISPLAY_COLUMNS = [
     'Lot Number',
@@ -30,14 +31,9 @@ const DISPLAY_COLUMNS = [
     'Holding Certificate',
     'Purchase Sheet',
     'Assay Report',
+    'Status',
     'Chain Verify',
 ];
-
-const PENDING_STATUSES = new Set([
-    'no available',
-    'no avalible',
-    'pending',
-]);
 
 // ── Lazy File Button ────────────────────────────────────────────────────────
 const LazyFileButton = ({ filePath, type }) => {
@@ -109,8 +105,10 @@ const Purchase = ({ language, country }) => {
 
     const access  = localStorage.getItem(`_dash`) || '3ts';
     const user    = JSON.parse(localStorage.getItem(`_authUsr`));
-    const isAdmin = ADMIN_EMAILS.includes(user?.email);
    const canVerify = CAN_VERIFY.includes(user?.email?.toLowerCase());
+
+// The Status column carries approve / disapprove, so only the review owner sees it.
+const tableColumns = DISPLAY_COLUMNS.filter(col => col !== 'Status' || isReviewOwner(user));
 
 const displayColumns = useMemo(
     () => DISPLAY_COLUMNS.filter(col => col !== 'Chain Verify' || canVerify),
@@ -120,8 +118,10 @@ const displayColumns = useMemo(
     const [companies,   setCompanies]   = useState([]);
     const [company,     setCompany]     = useState(null);
     const [attachment,  setAttachment]  = useState(null);
-    const [approvingId, setApprovingId] = useState(null);
     const [purchases,   setPurchases]   = useState([]);
+    const updateDecision = (id, status) => {
+        setPurchases(items => items.map(item => item.ID === id ? { ...item, approvalStatus: status, canReviewApproval: false } : item));
+    };
     const [currentPage, setCurrentPage] = useState(1);
     const [verificationLoadingLot, setVerificationLoadingLot] = useState(null);
     const [verificationModal, setVerificationModal] = useState({
@@ -239,34 +239,6 @@ const displayColumns = useMemo(
         });
     };
 
-    // ── Approve ─────────────────────────────────────────────────────────
-    const handleApprove = async (transactionId) => {
-        if (!transactionId) return toast.error('Missing Transaction ID');
-        setApprovingId(transactionId);
-        try {
-            await axiosInstance.post(`/purchase/approve/${encodeURIComponent(transactionId)}`);
-            toast.success('Purchase approved successfully!');
-            setTimeout(() => window.location.reload(), 1000);
-        } catch (err) {
-            toast.error(err.response?.data?.message || 'Failed to approve purchase');
-            setApprovingId(null);
-        }
-    };
-
-    // ── Disapprove ──────────────────────────────────────────────────────
-    const handleDisapprove = async (transactionId) => {
-        if (!transactionId) return toast.error('Missing Transaction ID');
-        setApprovingId(transactionId);
-        try {
-            await axiosInstance.post(`/purchase/disapprove/${encodeURIComponent(transactionId)}`);
-            toast.success('Purchase disapproved successfully!');
-            setTimeout(() => window.location.reload(), 1000);
-        } catch (err) {
-            toast.error(err.response?.data?.message || 'Failed to disapprove purchase');
-            setApprovingId(null);
-        }
-    };
-
     // ── Blockchain Verify ───────────────────────────────────────────────
     const handleChainVerify = async (lotNumber) => {
         if (!lotNumber) {
@@ -337,20 +309,6 @@ const displayColumns = useMemo(
         toast.info('Generating purchase report, please wait...', { delay: 100, autoClose: true });
     };
 
-    // ── Status Badge ────────────────────────────────────────────────────
-    const renderStatusBadge = (status) => {
-        const statusLower = status ? String(status).toLowerCase().trim() : '';
-        const map = {
-            'approved':     { cls: 'badge bg-success',           label: 'Approved' },
-            'disapproved':  { cls: 'badge bg-danger',            label: 'Disapproved' },
-            'no available': { cls: 'badge bg-secondary',         label: 'Not Available' },
-            'no avalible':  { cls: 'badge bg-secondary',         label: 'Not Available' },
-            'pending':      { cls: 'badge bg-warning text-dark', label: 'Pending' },
-        };
-        const def = map[statusLower] || { cls: 'badge bg-secondary', label: status || '—' };
-        return <span className={def.cls}>{def.label}</span>;
-    };
-
     // ── Render Cell ─────────────────────────────────────────────────────
     const renderCell = (row, headerField) => {
         const fieldValue = row[headerField];
@@ -405,49 +363,8 @@ const displayColumns = useMemo(
             return formatDate(fieldValue);
         }
 
-        // Status column
         if (headerField === 'Status') {
-            const transactionId = row['Transaction Unique ID'];
-            const isActioning   = approvingId === transactionId;
-            const statusLower   = fieldValue ? String(fieldValue).toLowerCase().trim() : '';
-            const isPending     =
-                PENDING_STATUSES.has(statusLower) ||
-                fieldValue === null ||
-                fieldValue === undefined ||
-                fieldValue === '';
-
-            return (
-                <div className="d-flex align-items-center flex-wrap" style={{ gap: '6px' }}>
-                    {!isPending && renderStatusBadge(fieldValue)}
-                    {isAdmin && isPending && (
-                        <>
-                            <button
-                                className="btn btn-xs btn-success"
-                                style={{ fontSize: '11px', padding: '4px 10px' }}
-                                disabled={isActioning}
-                                onClick={() => handleApprove(transactionId)}
-                            >
-                                {isActioning
-                                    ? <span className="spinner-border spinner-border-sm" role="status" />
-                                    : <><i className="fa fa-check me-1"></i>Approve</>}
-                            </button>
-                            <button
-                                className="btn btn-xs btn-danger"
-                                style={{ fontSize: '11px', padding: '4px 10px' }}
-                                disabled={isActioning}
-                                onClick={() => handleDisapprove(transactionId)}
-                            >
-                                {isActioning
-                                    ? <span className="spinner-border spinner-border-sm" role="status" />
-                                    : <><i className="fa fa-times me-1"></i>Disapprove</>}
-                            </button>
-                        </>
-                    )}
-                    {isPending && !isAdmin && (
-                        <span className="badge bg-warning text-dark">Pending Review</span>
-                    )}
-                </div>
-            );
+            return <SubmissionDecision moduleKey="purchase" row={row} onDecision={updateDecision} onEdited={() => loadPurchases()} />;
         }
 
         return fieldValue ?? '—';
@@ -641,7 +558,7 @@ const displayColumns = useMemo(
                                     <Table bordered striped hover responsive size="sm">
                                         <thead>
                                             <tr>
-                                                {DISPLAY_COLUMNS.map(header => (
+                                                {tableColumns.map(header => (
                                                     <th
                                                         key={header}
                                                         style={{ whiteSpace: 'nowrap', minWidth: 100 }}
@@ -654,14 +571,14 @@ const displayColumns = useMemo(
                                         <tbody>
                                             {paginatedPurchases.length === 0 ? (
                                                 <tr>
-                                                    <td colSpan={DISPLAY_COLUMNS.length} className="text-center text-muted">
+                                                    <td colSpan={tableColumns.length} className="text-center text-muted">
                                                         {t("NoPurchaseRecords")}
                                                     </td>
                                                 </tr>
                                             ) : (
                                                 paginatedPurchases.map((row, rowIndex) => (
                                                     <tr key={`purchase-${startIndex + rowIndex}`}>
-                                                        {DISPLAY_COLUMNS.map((col, colIndex) => (
+                                                        {tableColumns.map((col, colIndex) => (
                                                             <td key={`${rowIndex}-${colIndex}`}>
                                                                 {renderCell(row, col)}
                                                             </td>

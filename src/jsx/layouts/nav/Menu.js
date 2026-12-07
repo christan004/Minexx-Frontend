@@ -108,6 +108,7 @@ export const RootMenu = [
         
     },
 
+
     // Users
     {
         title: 'User Management',
@@ -123,7 +124,12 @@ export const RootMenu = [
                 to: '/users/app',
             }
         ]
-    }    
+    },
+    {
+        title:'Email Configuration',
+        iconStyle: <i className="flaticon-381-settings"></i>,
+        to: 'emailconfig',
+    }
 ]
 
 export const RegulatorMenu = [
@@ -240,6 +246,11 @@ export const RegulatorMenu = [
         iconStyle : <i className="flaticon-381-graph"></i>,
         to:'Systemhealth',
         },
+         {
+        title:'Email Configuration',
+        iconStyle: <i className="flaticon-381-settings"></i>,
+        to: 'emailconfig',
+    }  
 ]
 
 export const BMenu = [
@@ -434,6 +445,11 @@ export const IMenu = [
         iconStyle : <i className="flaticon-381-graph"></i>,
         to:'Systemhealth',
         },
+         {
+        title:'Email Configuration',
+        iconStyle: <i className="flaticon-381-settings"></i>,
+        to: 'emailconfig',
+    }  
 ]
 // Togo specific menu for Gold-Togo access
 export const TogoMenu = [
@@ -524,5 +540,10 @@ export const TogoMenu = [
                 to: '/users/app',
             }
         ]
+    }  ,
+     {
+        title:'Email Configuration',
+        iconStyle: <i className="flaticon-381-settings"></i>,
+        to: 'emailconfig',
     }    
 ]

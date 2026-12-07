@@ -5,6 +5,7 @@ import {
     saveTokenInLocalStorage,
     signUp,
 } from '../../services/AuthService';
+import { peekRedirect, clearRedirect } from '../../services/postLoginRedirect';
 
 
 export const SIGNUP_CONFIRMED_ACTION = '[signup action] confirmed signup';
@@ -61,7 +62,10 @@ export function loginAction(email, password, navigate) {
             );
             dispatch(loginConfirmedAction(response.data, loading));   
             loading = false
-            navigate(`/overview`)       
+            // Continue to the page the user opened before signing in (e.g. an email link).
+            const target = peekRedirect('/overview');
+            clearRedirect();
+            navigate(target)
         })
         .catch((error) => {
             loading = false

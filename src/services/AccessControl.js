@@ -20,7 +20,7 @@ const getDRCAPIEndpoint = () => {
   }
   
 
-  return 'http://34.133.122.228:3500/';
+  return 'https://minexx-test-p7n5ing2cq-uc.a.run.app/';
 };
 
 // API Endpoints for each country/mode

@@ -3,6 +3,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import { Table, Modal, Card, Row, Col, Form, Button, Spinner } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { ThemeContext } from '../../context/ThemeContext';
+import SubmissionDecision from './SubmissionDecision';
 import { toast } from 'react-toastify';
 import axiosInstance from '../../services/AxiosInstance';
 import { useDispatch } from 'react-redux';
@@ -78,6 +79,9 @@ const Miners = ({ language, country }) => {
     const user = JSON.parse(localStorage.getItem(`_authUsr`));
 
     const [miners, setMiners] = useState([]);
+    const updateDecision = (id, status) => {
+        setMiners(items => items.map(item => item.ID === id ? { ...item, approvalStatus: status, canReviewApproval: false } : item));
+    };
     const [loading, setLoading] = useState(false);
     const [showModal, setShowModal] = useState(false);
     const [selectedImage, setSelectedImage] = useState(null);
@@ -646,6 +650,7 @@ const Miners = ({ language, country }) => {
                                                             <td>{miner.Province || '-'}</td>
                                                             <td>
                                                                 <div className="d-flex gap-1 flex-wrap">
+                                                                    <SubmissionDecision moduleKey="miner" row={miner} onDecision={updateDecision} onEdited={() => loadMiners(filters)} />
                                                                     <button
                                                                         className="btn btn-sm btn-primary"
                                                                         onClick={() => handleViewMiner(miner.ID)}

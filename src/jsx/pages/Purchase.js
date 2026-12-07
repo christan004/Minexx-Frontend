@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useContext } from 'react';
+import RecordEditButton from '../components/SupervisorEdit';
 import { Table, Modal } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { ThemeContext } from '../../context/ThemeContext';
@@ -9,16 +10,10 @@ import { useDispatch } from 'react-redux';
 import { Logout } from '../../store/actions/AuthActions';
 import { useNavigate } from 'react-router-dom';
 import { translations } from './Reportstranslation';
+import { isReviewOwner } from '../../services/reviewAccess';
+import BusyLabel from '../components/BusyLabel';
 
 const imageColumns = new Set(['Image', 'Receipt', 'Seller ID Card']);
-const ADMIN_EMAILS = ['beda@minexx.email', 'info@minexx.co'];
-
-// All status values that should show Approve / Disapprove buttons
-const PENDING_STATUSES = new Set([
-    'no available',
-    'no avalible',
-    'pending',
-]);
 
 const Purchase = ({ language, country }) => {
     const navigate = useNavigate();
@@ -27,12 +22,13 @@ const Purchase = ({ language, country }) => {
 
     const access = localStorage.getItem(`_dash`) || '3ts';
     const user = JSON.parse(localStorage.getItem(`_authUsr`));
-    const isAdmin = ADMIN_EMAILS.includes(user?.email);
+    const isAdmin = isReviewOwner(user);
 
     const [companies, setcompanies] = useState([]);
     const [company, setcompany] = useState(null);
     const [attachment, setattachment] = useState(null);
     const [approvingId, setApprovingId] = useState(null);
+    const [approvingAction, setApprovingAction] = useState(null); // 'approve' or 'disapprove'
     const [trace, settrace] = useState({
         purchases: {
             header: [],
@@ -150,8 +146,11 @@ const Purchase = ({ language, country }) => {
     const handleApprove = async (transactionId) => {
         if (!transactionId) return toast.error('Missing Transaction ID');
         setApprovingId(transactionId);
+        setApprovingAction('approve');
         try {
-            await axiosInstance.post(`/purchase/approve/${encodeURIComponent(transactionId)}`);
+            const platform = access === 'gold' ? 'gold' : '3ts';
+            const moduleKey = platform === 'gold' ? 'buy' : 'purchase';
+            await axiosInstance.patch(`approval-workflow/${platform}/${moduleKey}/${encodeURIComponent(transactionId)}/decision`, { decision: 'approve' });
             toast.success('Purchase approved successfully!');
             
             // Reload page after short delay to refresh data from server
@@ -167,9 +166,14 @@ const Purchase = ({ language, country }) => {
     // ── Disapprove Purchase ─────────────────────────────────────────────
     const handleDisapprove = async (transactionId) => {
         if (!transactionId) return toast.error('Missing Transaction ID');
+        const reason = window.prompt('Enter the rejection reason (required):')?.trim();
+        if (!reason) return toast.error('A rejection reason is required.');
         setApprovingId(transactionId);
+        setApprovingAction('disapprove');
         try {
-            await axiosInstance.post(`/purchase/disapprove/${encodeURIComponent(transactionId)}`);
+            const platform = access === 'gold' ? 'gold' : '3ts';
+            const moduleKey = platform === 'gold' ? 'buy' : 'purchase';
+            await axiosInstance.patch(`approval-workflow/${platform}/${moduleKey}/${encodeURIComponent(transactionId)}/decision`, { decision: 'reject', reason });
             toast.success('Purchase disapproved successfully!');
             
             // Reload page after short delay to refresh data from server
@@ -213,6 +217,8 @@ const Purchase = ({ language, country }) => {
             'no available':  { cls: 'badge bg-secondary',         label: 'Not Available' },
             'no avalible':   { cls: 'badge bg-secondary',         label: 'Not Available' },
             'pending':       { cls: 'badge bg-warning text-dark', label: 'Pending' },
+            'pending approval': { cls: 'badge bg-warning text-dark', label: 'Pending Approval' },
+            'not approved':  { cls: 'badge bg-danger',            label: 'Disapproved' },
         };
         const def = map[statusLower] || { cls: 'badge bg-secondary', label: status || '—' };
         return <span className={def.cls}>{def.label}</span>;
@@ -240,19 +246,16 @@ const Purchase = ({ language, country }) => {
         if (headerField === 'Status') {
             const transactionId = row['Transaction Unique ID'];
             const isActioning = approvingId === transactionId;
-            const statusLower = fieldValue ? String(fieldValue).toLowerCase().trim() : '';
-
-            // Show buttons when status is pending (no Available / Not Approved / null / empty)
-            const isPending =
-                PENDING_STATUSES.has(statusLower) ||
-                fieldValue === null ||
-                fieldValue === undefined ||
-                fieldValue === '';
+            const status = row.approvalStatus || fieldValue;
+            // Decisions need a pending workflow record the server lets this user review.
+            const canDecide = isAdmin && row.canReviewApproval;
 
             return (
                 <div className="d-flex align-items-center flex-wrap" style={{ gap: '6px' }}>
-                    {!isPending && renderStatusBadge(fieldValue)}
-                    {isAdmin && isPending && (
+                    {!canDecide && renderStatusBadge(status)}
+                    {row.canEditRecord && <RecordEditButton platform={access === 'gold' ? 'gold' : '3ts'} moduleKey={access === 'gold' ? 'buy' : 'purchase'}
+                        recordId={transactionId} size="xs" onSaved={() => loadPurchaseReport()} />}
+                    {canDecide && (
                         <>
                             <button
                                 className="btn btn-xs btn-success"
@@ -261,11 +264,9 @@ const Purchase = ({ language, country }) => {
                                 onClick={() => handleApprove(transactionId)}
                                 title="Approve this purchase"
                             >
-                                {isActioning ? (
-                                    <span className="spinner-border spinner-border-sm" role="status" />
-                                ) : (
-                                    <><i className="fa fa-check me-1"></i>Approve</>
-                                )}
+                                <BusyLabel busy={isActioning && approvingAction === 'approve'} busyText="Approving…">
+                                    <i className="fa fa-check me-1"></i>Approve
+                                </BusyLabel>
                             </button>
                             <button
                                 className="btn btn-xs btn-danger"
@@ -274,16 +275,11 @@ const Purchase = ({ language, country }) => {
                                 onClick={() => handleDisapprove(transactionId)}
                                 title="Disapprove this purchase"
                             >
-                                {isActioning ? (
-                                    <span className="spinner-border spinner-border-sm" role="status" />
-                                ) : (
-                                    <><i className="fa fa-times me-1"></i>Disapprove</>
-                                )}
+                                <BusyLabel busy={isActioning && approvingAction === 'disapprove'} busyText="Disapproving…">
+                                    <i className="fa fa-times me-1"></i>Disapprove
+                                </BusyLabel>
                             </button>
                         </>
-                    )}
-                    {isPending && !isAdmin && (
-                        <span className="badge bg-warning text-dark">Pending Review</span>
                     )}
                 </div>
             );
@@ -293,7 +289,8 @@ const Purchase = ({ language, country }) => {
     };
 
     // ── Compute display headers ─────────────────────────────────────────
-    const displayHeaders = trace.purchases?.header || [];
+    // The Status column carries approve / disapprove, so only the review owner sees it.
+    const displayHeaders = (trace.purchases?.header || []).filter(header => header !== 'Status' || isAdmin);
 
     return (
         <>

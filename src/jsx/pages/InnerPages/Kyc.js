@@ -1,11 +1,17 @@
+import {isReviewOwner, isSupervisor} from '../../../services/reviewAccess';
+import {ReplaceFileButton, AddDocumentButton} from '../../components/SupervisorEdit';
+import SubmissionDecision from '../SubmissionDecision';
 import React, { useState, useEffect } from 'react';
 import { Tab, Nav, ListGroup, ProgressBar, Container, Row, Col, Modal, Button } from 'react-bootstrap';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import axiosInstance from '../../../services/AxiosInstance';
+// Documents, shareholders and beneficial owners are read from the same API that saves supervisor edits and uploads.
+import documentsApi from '../../../services/ApprovalApi';
 import { baseURL_ } from '../../../config'
 import { translations } from '../../pages/Locations/MinesTranslation';
 import { CheckCircle, XCircle, FileText, Info, X, Check } from 'lucide-react';
+import BusyLabel from '../../components/BusyLabel';
 
 const Kyc = ({language, country}) => {
   const { id } = useParams();
@@ -78,20 +84,7 @@ const Kyc = ({language, country}) => {
     setDocumentFiles(prev => ({ ...prev, [docId]: 'loading' }));
 
     try {
-      const response = await fetch(
-        `https://minexxapi-drc-p7n5ing2cq-uc.a.run.app/document/file/${docId}`,
-        {
-          method: 'GET',
-          headers: {
-            'x-platform': platform,
-            'Authorization': `Bearer ${localStorage.getItem('_authRfrsh')}`
-          }
-        }
-      );
-
-      if (!response.ok) throw new Error('Failed to fetch file');
-
-      const data = await response.json();
+      const { data } = await documentsApi.get(`document/file/${encodeURIComponent(docId)}`);
       const driveId = data.document?.file;
 
       if (!driveId) {
@@ -163,8 +156,20 @@ const Kyc = ({language, country}) => {
     setShowConfirmModal(true);
   };
 
+  const [actionBusy, setActionBusy] = useState(false);
+  // Keeps the confirmation open with a progress label until the server answers.
   const executeAction = async () => {
-    setShowConfirmModal(false);
+    setActionBusy(true);
+    try {
+      await runConfirmedAction();
+    } finally {
+      setActionBusy(false);
+      setShowConfirmModal(false);
+      setConfirmAction(null);
+    }
+  };
+
+  const runConfirmedAction = async () => {
 
     if (confirmAction.type === 'bulk-approve') {
       try {
@@ -182,8 +187,10 @@ const Kyc = ({language, country}) => {
       }
     } else if (confirmAction.type === 'bulk-disapprove') {
       try {
+        const reason = window.prompt('Enter the reason for disapproval (the Trace Agent will see it):')?.trim();
+        if (!reason) { toast.error('A reason is required to disapprove.'); return; }
         const disapprovePromises = selectedDocuments.map(docId =>
-          axiosInstance.delete(`disapprove/document/${docId}`)
+          axiosInstance.delete(`disapprove/document/${docId}`, { data: { reason } })
         );
         await Promise.all(disapprovePromises);
         toast.success(`${selectedDocuments.length} document(s) disapproved successfully`);
@@ -216,7 +223,9 @@ const Kyc = ({language, country}) => {
 
   const handledisapprove = async (docId) => {
     try {
-      await axiosInstance.delete(`disapprove/document/${docId}`);
+      const reason = window.prompt('Enter the reason for disapproval (the Trace Agent will see it):')?.trim();
+      if (!reason) { toast.error('A reason is required to disapprove.'); return; }
+      await axiosInstance.delete(`disapprove/document/${docId}`, { data: { reason } });
       toast.success("Document disapproved successfully");
       setLoading(true);
       fetchCompanyData(id);
@@ -263,7 +272,7 @@ const Kyc = ({language, country}) => {
     return (
       <Modal
         show={showConfirmModal}
-        onHide={() => setShowConfirmModal(false)}
+        onHide={() => !actionBusy && setShowConfirmModal(false)}
         centered
         backdrop="static"
       >
@@ -326,13 +335,15 @@ const Kyc = ({language, country}) => {
           </div>
         </Modal.Body>
         <Modal.Footer>
-          <Button variant="secondary" onClick={() => setShowConfirmModal(false)}>
+          <Button variant="secondary" onClick={() => setShowConfirmModal(false)} disabled={actionBusy}>
             <X className="me-2" size={16} />
             Cancel
           </Button>
-          <Button variant={isDanger ? 'danger' : 'success'} onClick={executeAction}>
-            <Check className="me-2" size={16} />
-            Yes, {isApprove ? 'Approve' : 'Disapprove'}
+          <Button variant={isDanger ? 'danger' : 'success'} onClick={executeAction} disabled={actionBusy}>
+            <BusyLabel busy={actionBusy} busyText={isApprove ? 'Approving…' : 'Disapproving…'}>
+              <Check className="me-2" size={16} />
+              Yes, {isApprove ? 'Approve' : 'Disapprove'}
+            </BusyLabel>
           </Button>
         </Modal.Footer>
       </Modal>
@@ -373,18 +384,9 @@ const Kyc = ({language, country}) => {
       setBasicLoading(false);
 
       // Fetch documents — metadata only, file field will be null
-      const companyDocResponse = await fetch(
-        `https://minexxapi-drc-p7n5ing2cq-uc.a.run.app/documentsnoAuth/${id}?country=${encodeURIComponent(normalizedCountry)}`,
-        {
-          method: 'GET',
-          headers: {
-            'x-platform': platform,
-            'Authorization': `Bearer ${localStorage.getItem('_authRfrsh')}`
-          }
-        }
-      );
-      if (!companyDocResponse.ok) throw new Error('Network response was not ok for documents');
-      const companyDocData = await companyDocResponse.json();
+      const { data: companyDocData } = await documentsApi.get(`documentsnoAuth/${encodeURIComponent(id)}`, {
+        params: { country: normalizedCountry },
+      });
       const { documents, progress, totalDocuments, missingDocuments } = companyDocData.documents;
       setCompanyDocs(documents);
       setProgress(progress);
@@ -393,32 +395,16 @@ const Kyc = ({language, country}) => {
       setDocsLoading(false);
 
       // Fetch shareholders
-      const shareholderResponse = await fetch(
-        `https://minexxapi-drc-p7n5ing2cq-uc.a.run.app/shareholdersnoAuth/${id}?country=${encodeURIComponent(normalizedCountry)}`,
-        {
-          method: 'GET',
-          headers: {
-            'x-platform': platform
-          }
-        }
-      );
-      if (!shareholderResponse.ok) throw new Error('Network response was not ok for shareholders');
-      const shareholderData = await shareholderResponse.json();
+      const { data: shareholderData } = await documentsApi.get(`shareholdersnoAuth/${encodeURIComponent(id)}`, {
+        params: { country: normalizedCountry },
+      });
       setShareholder(shareholderData.shareholders);
       setShareholderLoading(false);
 
       // Fetch beneficial owners
-      const beneficialResponse = await fetch(
-        `https://minexxapi-drc-p7n5ing2cq-uc.a.run.app/ownersnoAuth/${id}?country=${encodeURIComponent(normalizedCountry)}`,
-        {
-          method: 'GET',
-          headers: {
-            'x-platform': platform
-          }
-        }
-      );
-      if (!beneficialResponse.ok) throw new Error('Network response was not ok for beneficial owners');
-      const beneficialData = await beneficialResponse.json();
+      const { data: beneficialData } = await documentsApi.get(`ownersnoAuth/${encodeURIComponent(id)}`, {
+        params: { country: normalizedCountry },
+      });
       setBeneficial(beneficialData.beneficial_owners);
       setBeneficialLoading(false);
 
@@ -632,7 +618,7 @@ const Kyc = ({language, country}) => {
                       </Container>
 
                       {/* Bulk actions */}
-                      {user.type === 'investor' && user.email === "info@minexx.co" && companyDocs.length > 0 && companyDocs.some(doc => doc.status !== 'Approved') && (
+                      {isReviewOwner(user) && companyDocs.length > 0 && companyDocs.some(doc => doc.status !== 'Approved') && (
                         <div className="d-flex justify-content-between align-items-center mt-4 mb-3 p-3 bg-dark rounded">
                           <div className="form-check">
                             <input
@@ -677,7 +663,7 @@ const Kyc = ({language, country}) => {
                                 className="d-flex justify-content-between align-items-center"
                               >
                                 <div className="d-flex align-items-center">
-                                  {user.type === 'investor' && user.email === "info@minexx.co" && (
+                                  {isReviewOwner(user) && (
                                     <div className="form-check me-3">
                                       <input
                                         type="checkbox"
@@ -696,8 +682,19 @@ const Kyc = ({language, country}) => {
 
                                 <div className="mt-3 d-flex gap-2 align-items-center">
                                   {renderFileActions(document)}
+                                  {isSupervisor(user) && (
+                                    <ReplaceFileButton
+                                      platform={platform}
+                                      moduleKey={platform === '3ts' && /export/i.test(String(document.type || '')) ? 'export_documents' : 'kyc_document'}
+                                      recordId={document.id}
+                                      column={document.fileColumn || 'Attachment'}
+                                      kind={document.fileColumn === 'Photo' ? 'image' : 'document'}
+                                      label={document.type}
+                                      onSaved={() => fetchCompanyData(id)}
+                                    />
+                                  )}
 
-                                  {user.type === 'investor' && user.email === "info@minexx.co" && (
+                                  {isReviewOwner(user) && (
                                     document.status !== 'Approved' ? (
                                       <>
                                         <button
@@ -747,6 +744,9 @@ const Kyc = ({language, country}) => {
                                 </span>
                                 <div className="mt-3 d-flex gap-2">
                                   <a className="btn btn-danger">Missing</a>
+                                  {isSupervisor(user) && (
+                                    <AddDocumentButton platform={platform} companyId={id} missingType={document} onSaved={() => fetchCompanyData(id)} />
+                                  )}
                                 </div>
                               </ListGroup.Item>
                             ))}
@@ -775,13 +775,27 @@ const Kyc = ({language, country}) => {
                           <h4 className="text-light mb-2 mt-4">{t("PercentageOwned")}: {document.percent}%</h4>
                           <h4 className="text-light mb-2 mt-4">{t("Nationality")}: {document.nationality}</h4>
                           <h4 className="text-light mb-2 mt-4">{t("Address")}: {document.address}</h4>
-                          <iframe
-                            title={document.name}
-                            src={`https://drive.google.com/file/d/${document.nationalID}/preview`}
-                            width="100%"
-                            height="500"
-                            allow="autoplay"
-                          />
+                          {isSupervisor(user) && (
+                            <div className="d-flex gap-2 mt-3">
+                              <SubmissionDecision platform={platform} moduleKey="shareholder" recordId={document.id} row={document}
+                                onDecision={() => fetchCompanyData(id)} onEdited={() => fetchCompanyData(id)} />
+                              {!document.nationalID && (
+                                <ReplaceFileButton platform={platform} moduleKey="shareholder" recordId={document.id} column="ID" kind="document"
+                                  label={`ID of ${document.name}`} hasFile={false} onSaved={() => fetchCompanyData(id)} />
+                              )}
+                            </div>
+                          )}
+                          {document.nationalID ? (
+                            <iframe
+                              title={document.name}
+                              src={`https://drive.google.com/file/d/${document.nationalID}/preview`}
+                              width="100%"
+                              height="500"
+                              allow="autoplay"
+                            />
+                          ) : (
+                            <p className="text-danger mt-3">ID document missing</p>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -806,13 +820,27 @@ const Kyc = ({language, country}) => {
                           <h4 className="text-light mb-2 mt-4">{t("PercentageOwned")}: {owner.percent}%</h4>
                           <h4 className="text-light mb-2 mt-4">{t("Nationality")}: {owner.nationality}</h4>
                           <h4 className="text-light mb-2 mt-4">{t("Address")}: {owner.address}</h4>
-                          <iframe
-                            title={owner.name}
-                            src={`https://drive.google.com/file/d/${owner.nationalID}/preview`}
-                            width="100%"
-                            height="500"
-                            allow="autoplay"
-                          />
+                          {isSupervisor(user) && (
+                            <div className="d-flex gap-2 mt-3">
+                              <SubmissionDecision platform={platform} moduleKey="beneficial_owner" recordId={owner.id} row={owner}
+                                onDecision={() => fetchCompanyData(id)} onEdited={() => fetchCompanyData(id)} />
+                              {!owner.nationalID && (
+                                <ReplaceFileButton platform={platform} moduleKey="beneficial_owner" recordId={owner.id} column="ID" kind="document"
+                                  label={`ID of ${owner.name}`} hasFile={false} onSaved={() => fetchCompanyData(id)} />
+                              )}
+                            </div>
+                          )}
+                          {owner.nationalID ? (
+                            <iframe
+                              title={owner.name}
+                              src={`https://drive.google.com/file/d/${owner.nationalID}/preview`}
+                              width="100%"
+                              height="500"
+                              allow="autoplay"
+                            />
+                          ) : (
+                            <p className="text-danger mt-3">ID document missing</p>
+                          )}
                         </div>
                       ))}
                     </div>

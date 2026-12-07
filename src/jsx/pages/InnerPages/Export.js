@@ -1,3 +1,6 @@
+import {isReviewOwner, isSupervisor} from '../../../services/reviewAccess';
+import {ReplaceFileButton} from '../../components/SupervisorEdit';
+import {ReviewActions, useExportReview} from '../ExportReview';
 import React, { useState, useEffect, useContext } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Accordion, ListGroup, Nav, Tab } from 'react-bootstrap';
@@ -9,11 +12,26 @@ import { useDispatch } from 'react-redux';
 import axiosInstance from '../../../services/AxiosInstance';
 import { Turtle, CheckCircle, X, XCircle } from 'lucide-react';
 import { translations } from '../Events/Exporttranslation';
+import BusyLabel from '../../components/BusyLabel';
+
+// 3TS export document keys -> their Export table columns (same mapping as the API). A supervisor can replace these
+// files; the new file is stored the AppSheet way. Note is text, not a file, so it is not listed.
+const EXPORT_3TS_FILE_COLUMNS = {
+  picture: 'Picture', itsciForms: 'All ITSCI forms', otherDocument: 'Other Document', transporterDocument: 'Transporter Document',
+  asiDocument: 'ASI Document', rraExportDocument: 'RRA Export Document', rmbExportDocument: 'RMB Export Document',
+  exporterApplicationDocument: 'Exporter Application Document', scannedExportDocuments: 'Scanned Export Documents',
+  provisionalInvoice: 'Provisional Invoice', cargoReceipt: "Freight Forwarder's Cargo Receipt", packingReport: 'Alex Stewart Packing report',
+  warehouseCert: 'Original Warehouse Certificate', insuranceCert: 'Certificate of insurance', billOfLanding: 'Bill of Lading',
+  telex: 'Telex', c2: 'C2 Form', mineSheets: 'Mine Sheets', processingSheets: 'Processing Sheets',
+  customsDeclaration: 'RRA Customs declaration', tagList: 'Tag list',
+};
 
 // Updated DocumentsList component with document availability checking
-const DocumentsList = ({ documents, dashboard, exportId, language, country,user }) => {
+const DocumentsList = ({ documents, dashboard, exportId, language, country,user, reference }) => {
+    const controls = useExportReview(reference);
     // Individual loading states for each document
     const [documentLoading, setDocumentLoading] = useState({});
+    const [decisionBusy, setDecisionBusy] = useState(null); // {index, action} while approving/disapproving
     // Store file IDs separately, only fetch when needed
     const [fileIds, setFileIds] = useState({});
     // Store available documents information
@@ -78,7 +96,7 @@ const DocumentsList = ({ documents, dashboard, exportId, language, country,user 
           'processingSheets',
           'customsDeclaration',
           'tagList',           
-          'transporterDocument'
+          'transporterDocument', 'picture', 'itsciForms', 'note', 'telex'
         ];
         return fieldNames[index] || null;
       } else {
@@ -153,8 +171,8 @@ const DocumentsList = ({ documents, dashboard, exportId, language, country,user 
       const fetchAvailableDocuments = async () => {
         setLoadingAvailability(true);
         try {
-          console.log(`Fetching available documents for export ID ${exportId}`);
-          const response = await axiosInstance.get(`/exports/available/${exportId}`, {
+          console.log(`Fetching available documents for export ID ${encodeURIComponent(exportId)}`);
+          const response = await axiosInstance.get(`/exports/available/${encodeURIComponent(exportId)}`, {
             params: { 
               country: normalizedCountry
             }
@@ -210,14 +228,12 @@ const DocumentsList = ({ documents, dashboard, exportId, language, country,user 
       }
       
       // Otherwise check in the availableDocuments list
-      return availableDocuments.some(doc => 
-        doc.fieldName === fieldName || doc.dbFieldName === fieldName
-      );
+      return Boolean(getDocumentInfo(fieldName));
     };
   
     // Get file ID for a document - always use /exportsfield endpoint
     const getFileId = async (index, fieldName) => {
-      console.log(`getFileId called for index ${index}, fieldName ${fieldName}, exportId ${exportId},`);
+      console.log(`getFileId called for index ${index}, fieldName ${fieldName}, exportId ${encodeURIComponent(exportId)},`);
       
       // If we already have the file ID from a previous call, use it
       if (fileIds[fieldName] && fileIds[fieldName] !== undefined) {
@@ -226,7 +242,7 @@ const DocumentsList = ({ documents, dashboard, exportId, language, country,user 
       }
       
       // If document doesn't exist according to availability check, don't fetch
-      if (fileIds[fieldName] === null) {
+      if (fileIds[fieldName] === null && !controls.review?.items.some(item => item.key === fieldName && item.status !== "Not Uploaded")) {
         console.log(`Document ${fieldName} already known to not exist`);
         return null;
       }
@@ -241,8 +257,8 @@ const DocumentsList = ({ documents, dashboard, exportId, language, country,user 
       }));
       
       try {
-        console.log(`Making API request to: /exportsfield/${exportId}`);
-        const response = await axiosInstance.get(`/exportsfield/${exportId}`, {
+        console.log(`Making API request to: /exportsfield/${encodeURIComponent(exportId)}`);
+        const response = await axiosInstance.get(`/exportsfield/${encodeURIComponent(exportId)}`, {
           params: { 
             field: fieldName,
             country: normalizedCountry
@@ -294,6 +310,7 @@ const DocumentsList = ({ documents, dashboard, exportId, language, country,user 
     };
     //handle Approve Document
  const handleApprove = async (fieldName, index) => {
+  setDecisionBusy({ index, action: 'approve' });
   setDocumentLoading(prev => ({
     ...prev,
     [index]: true
@@ -301,7 +318,7 @@ const DocumentsList = ({ documents, dashboard, exportId, language, country,user 
   
   try {
     const response = await axiosInstance.post(
-      `approve/exportfield/${exportId}?field=${fieldName}`,
+      `approve/exportfield/${encodeURIComponent(exportId)}?field=${fieldName}`,
       {}
     );
     toast.success("Document approved successfully");
@@ -312,8 +329,9 @@ const DocumentsList = ({ documents, dashboard, exportId, language, country,user 
     }, 1000);
     
   } catch (error) {
-    console.log(error.response?.data?.message || "Something went wrong");
+    toast.error(error.response?.data?.message || "Something went wrong");
     console.error(`Error approving document for ${fieldName}:`, error);
+    setDecisionBusy(null);
     
     setDocumentLoading(prev => ({
       ...prev,
@@ -323,6 +341,7 @@ const DocumentsList = ({ documents, dashboard, exportId, language, country,user 
 };
 
 const handleDisapprove = async (fieldName, index) => {
+  setDecisionBusy({ index, action: 'disapprove' });
   setDocumentLoading(prev => ({
     ...prev,
     [index]: true
@@ -330,7 +349,7 @@ const handleDisapprove = async (fieldName, index) => {
   
   try {
     await axiosInstance.post(
-      `disapprove/exportfield/${exportId}?field=${fieldName}&country=${normalizedCountry}` // ← removed baseURL_
+      `disapprove/exportfield/${encodeURIComponent(exportId)}?field=${fieldName}&country=${normalizedCountry}` // ← removed baseURL_
     );
     toast.success("Document disapproved successfully");
     setTimeout(() => window.location.reload(), 1000);
@@ -338,6 +357,7 @@ const handleDisapprove = async (fieldName, index) => {
     toast.error(error.response?.data?.message || "Something went wrong");
     console.error(`Error disapproving document for ${fieldName}:`, error);
     setDocumentLoading(prev => ({ ...prev, [index]: false }));
+    setDecisionBusy(null);
   }
 };
     // Handle view document action
@@ -350,6 +370,8 @@ const handleDisapprove = async (fieldName, index) => {
         
         if (fileId) {
           window.open(`https://drive.google.com/file/d/${fileId}/preview`, '_blank');
+        } else {
+          await openStoredFile(index, fieldName, false);
         }
       } catch (error) {
         console.error(`Error in handleViewDocument for ${fieldName}:`, error);
@@ -364,7 +386,49 @@ const handleDisapprove = async (fieldName, index) => {
       const fileId = await getFileId(index, fieldName);
       if (fileId) {
         window.open(`https://drive.usercontent.google.com/download?id=${fileId}&export=download&authuser=0`, '_blank');
+      } else {
+        await openStoredFile(index, fieldName, true);
       }
+    };
+
+    // Files not (yet) in Google Drive, e.g. just replaced by a supervisor, are read straight from the AppSheet bucket.
+    const openStoredFile = async (index, fieldName, download) => {
+      const tab = download ? null : window.open('', '_blank');
+      setDocumentLoading(prev => ({ ...prev, [index]: true }));
+      try {
+        const response = await axiosInstance.get(`/exportsfile/${encodeURIComponent(exportId)}`, {
+          params: { field: fieldName, country: normalizedCountry },
+          responseType: 'blob',
+        });
+        const url = URL.createObjectURL(response.data);
+        if (download) {
+          const link = window.document.createElement('a');
+          const disposition = response.headers?.['content-disposition'] || '';
+          link.href = url;
+          link.download = (disposition.match(/filename="([^"]+)"/) || [])[1] || fieldName;
+          link.click();
+        } else if (tab) {
+          tab.location.href = url;
+        } else {
+          window.open(url, '_blank');
+        }
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (error) {
+        if (tab) tab.close();
+        toast.error(`${t("DocumentNotFound")}: ${documents[index]}`);
+      } finally {
+        setDocumentLoading(prev => ({ ...prev, [index]: false }));
+      }
+    };
+
+    // Supervisors can replace a 3TS export document (not Libya oil exports, which have no approval workflow).
+    const canReplaceFiles = dashboard === '3ts' && country !== 'Libya' && Boolean(reference) && isSupervisor(user);
+    const replaceButton = (fieldName, label, hasFile) => {
+      const column = EXPORT_3TS_FILE_COLUMNS[fieldName];
+      if (!canReplaceFiles || !column) return null;
+      return <ReplaceFileButton platform="3ts" moduleKey="export" recordId={reference} column={column} label={label}
+        kind={fieldName === 'picture' ? 'image' : 'document'} hasFile={hasFile} className="btn-sm"
+        onSaved={() => setTimeout(() => window.location.reload(), 800)} />;
     };
   
     if (loadingAvailability) {
@@ -382,17 +446,19 @@ const handleDisapprove = async (fieldName, index) => {
       <ListGroup>
         {documents.map((document, index) => {
           const fieldName = getFieldName(index);
-          const documentAvailable = isDocumentAvailable(fieldName);
+          const item = controls.review?.items.find(entry => entry.key === fieldName);
+          const documentAvailable = isDocumentAvailable(fieldName) || Boolean(item && item.status !== 'Not Uploaded');
+          if (reference && ['picture', 'itsciForms', 'note', 'telex'].includes(fieldName) && !documentAvailable) return null;
            const documentInfo = getDocumentInfo(fieldName); // Get full document info
           
           return (
             <ListGroup.Item key={index} className="d-flex justify-content-between align-items-center">
               <span className="accordion-body">
                 {document}
-                {fileIds[fieldName]  !== null && <CheckCircle color="green" size={24} className="ms-2" />}
-                {fileIds[fieldName] === null && <XCircle color="red" size={24} className="ms-2" />}
+                {documentAvailable && <CheckCircle color="green" size={24} className="ms-2" />}
+                {!documentAvailable && <XCircle color="red" size={24} className="ms-2" />}
               </span>
-              <div className="mt-3 d-flex gap-2">
+              <div className="d-flex flex-wrap align-items-center justify-content-end gap-2">
                 {documentLoading[index] ? (
                   <div className="spinner-border spinner-border-sm text-primary" role="status">
                     <span className="sr-only">Loading...</span>
@@ -411,20 +477,24 @@ const handleDisapprove = async (fieldName, index) => {
                 >
                   {t("Download")}
                 </button>
-                {user.type === "investor" && user.email === "info@minexx.co" && (
+                {item && <ReviewActions item={item} {...controls} t={t} />}
+                {replaceButton(fieldName, document, true)}
+                {dashboard !== "3ts" && isReviewOwner(user) && (
                   documentInfo?.status !== "Approved" ? (
                     <>
                       <button
                         className="btn btn-secondary"
+                        disabled={Boolean(decisionBusy)}
                         onClick={() => handleApprove(fieldName,index)}
                       >
-                        {t("Approve")}
+                        <BusyLabel busy={decisionBusy?.index === index && decisionBusy.action === 'approve'} busyText={t("Approving…")}>{t("Approve")}</BusyLabel>
                       </button>
                       <button
                         className="btn btn-danger"
+                        disabled={Boolean(decisionBusy)}
                         onClick={() => handleDisapprove(fieldName,index)}
                       >
-                        {t("Disapprove")}
+                        <BusyLabel busy={decisionBusy?.index === index && decisionBusy.action === 'disapprove'} busyText={t("Disapproving…")}>{t("Disapprove")}</BusyLabel>
                       </button>
                     </>
                   ) : (
@@ -433,12 +503,15 @@ const handleDisapprove = async (fieldName, index) => {
                 )}
               </>
             ) : (
-              <button
-                className="btn btn-danger"
-                disabled
-              >
-                {t("Missing")}
-              </button>
+              <>
+                <button
+                  className="btn btn-danger"
+                  disabled
+                >
+                  {t("Missing")}
+                </button>
+                {replaceButton(fieldName, document, false)}
+              </>
             )}
               </div>
             </ListGroup.Item>
@@ -512,6 +585,7 @@ const Export = ({ country, language }) => {
       (country !== "DRC" ?  t("RRACustomsDeclaration") : t("DGDACustomsDeclaration")),
         t("TagList"),
         t("OtherTransporterDocument"),
+        t("Picture"), t("All ITSCI forms"), t("Note"), t("Telex"),
       ]
     ) : [
       t("ExporterInvoice"),
@@ -532,7 +606,7 @@ const Export = ({ country, language }) => {
         eid = id;
         
         try {
-            const response = await axiosInstance.get(`exports/${id}`,
+            const response = await axiosInstance.get(`exports/${encodeURIComponent(id)}`,
                 {
                     params:
                     {
@@ -814,7 +888,9 @@ const Export = ({ country, language }) => {
                                         ) : (
                                             <>
                                                 <h4 className="mb-4">{t("Documents")}</h4>
-                                                <DocumentsList 
+                                                
+                                                <DocumentsList
+                                                    reference={access === "3ts" && country !== "Libya" ? export_?.exportationID : null}
                                                     documents={documents} 
                                                     dashboard={access} 
                                                     user={user}

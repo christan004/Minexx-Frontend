@@ -158,6 +158,9 @@ import TagManagement from "./pages/TagManagement/TagManagement";
 import ExportA from "./pages/InnerPages/ExportA";
 import Mine from "./pages/InnerPages/Mine";
 import Assessment from "./pages/InnerPages/Assessment";
+import AssessmentDocumentSigning from "./pages/Events/AssessmentDocumentSigning";
+import EmailConfiguration from "./pages/EmailConfiguration";
+import ApprovalWorkflow from "./pages/ApprovalWorkflow";
 import PurchaseWrapper from "./pages/PurchaseWrapper";
 
 import Minersts from "./pages/3Miners";
@@ -253,6 +256,10 @@ const Markup = (props) => {
 	  { url: 'compliance', component: <Compliance/> },
 	  { url: 'locations', component: <Locations/> },
 	  { url: 'assessment', component: <Assessment key={language} language={language} country={country}/> },
+	  { url: 'assessment/:assessmentId', component: <Assessment key={language} language={language} country={country}/> },
+	  { url: 'assessment-document-signing/:assessmentId', component: <AssessmentDocumentSigning key={language} language={language}/> },
+	  { url: 'emailconfig', component: <EmailConfiguration key={country + language} country={country}/> },
+	  { url: 'approval-workflow', component: <ApprovalWorkflow key={language}/> },
 	  { url: 'assessments', component: <Assessments/> },
 	  { url: 'villages', component: <Villages/> },
 	  { url: 'miners', component: <Miners/> },

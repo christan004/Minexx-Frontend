@@ -1,4 +1,5 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { isSupervisor } from '../../../services/reviewAccess';
 import React, { useEffect, useRef, useState } from "react";
 import { icon } from '@fortawesome/fontawesome-svg-core/import.macro'
 import { Link, useNavigate } from "react-router-dom";
@@ -6,14 +7,13 @@ import { Accordion, Modal } from "react-bootstrap";
 import { toast } from 'react-toastify';
 import { translations } from '../../pages/Locations/MinesTranslation';
 import axiosInstance from "../../../services/AxiosInstance";
-import { baseURL_ } from "../../../config";
+import BusyLabel from '../BusyLabel';
 
-const AssessmentsTable = ({ assessments, headers,language,user,id}) => {
+const AssessmentsTable = ({ assessments, headers,language,user,id,onRefresh}) => {
   const [data, setData] = useState(
     document.querySelectorAll("#allreview tbody tr")
   );
   const navigate = useNavigate()
-  localStorage.removeItem('assessment') 
   const sort = 6;
   const activePag = useRef(0);
   const midpoint = Math.ceil(headers.length / 2);
@@ -33,6 +33,8 @@ const AssessmentsTable = ({ assessments, headers,language,user,id}) => {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
   const [selectedAssessmentId, setSelectedAssessmentId] = useState(null);
+  const [disapprovalReason, setDisapprovalReason] = useState('');
+  const [confirming, setConfirming] = useState(false);
 
   // Active data
   const chageData = (frist, sec) => {
@@ -56,52 +58,67 @@ const AssessmentsTable = ({ assessments, headers,language,user,id}) => {
   const openConfirmModal = (action, assessmentId) => {
     setConfirmAction(action);
     setSelectedAssessmentId(assessmentId);
+    setDisapprovalReason('');
     setShowConfirmModal(true);
   };
 
   const handleConfirm = async () => {
-    if (confirmAction === 'approve') {
-      await handleApprove(selectedAssessmentId);
-    } else if (confirmAction === 'disapprove') {
-      await handledisapprove(selectedAssessmentId);
+    if (confirmAction === 'disapprove' && !disapprovalReason.trim()) {
+      toast.error('A rejection reason is required.');
+      return;
+    }
+    setConfirming(true);
+    try {
+      if (confirmAction === 'approve') {
+        await handleApprove(selectedAssessmentId);
+      } else if (confirmAction === 'disapprove') {
+        await handledisapprove(selectedAssessmentId, disapprovalReason);
+      }
+    } finally {
+      setConfirming(false);
     }
     setShowConfirmModal(false);
     setConfirmAction(null);
     setSelectedAssessmentId(null);
+    setDisapprovalReason('');
   };
 
   const handleCancel = () => {
+    if (confirming) return;
     setShowConfirmModal(false);
     setConfirmAction(null);
     setSelectedAssessmentId(null);
+    setDisapprovalReason('');
   };
 
   const handleApprove = async(assessmentId) => {
     try {
-      const response = await axiosInstance.post(`${baseURL_}assessments/mine/approve/${assessmentId}`);
-      toast.success(response.data.message || 'Assessment approved successfully');
-      // Optionally refresh assessments data here
+      const response = await axiosInstance.patch(`assessments/${assessmentId}`, { Status: 'Approved' });
+      if (response.data.notification?.sent) toast.success('Assessment approved and notification sent.');
+      else toast.warning('Assessment approved. Approval notification was not sent; check Email Configuration and SMTP settings.');
+      await onRefresh?.();
     } catch (error) {
       console.log('Something wrong', error);
       toast.error('Failed to approve assessment');
     }
   };
 
-  const handledisapprove = async(assessmentId) => {
+  const handledisapprove = async(assessmentId, reason) => {
     try {
-      const response = await axiosInstance.delete(`${baseURL_}assessments/mine/disapprove/${assessmentId}`);
-      toast.success(response.data.message || 'Assessment disapproved successfully');
-      // Optionally refresh assessments data here
+      const response = await axiosInstance.patch(`assessments/${assessmentId}`, { Status: 'Disapproved', disapprovalReason: reason.trim() });
+      if (response.data.notification?.sent) toast.success('Assessment disapproved and Trace Agent notification sent.');
+      else toast.warning(`Assessment disapproved, but the configured Trace Agent notification was not sent: ${response.data.notification?.reason || 'unknown delivery error'}.`);
+      await onRefresh?.();
     } catch (error) {
-      console.log('Something wrong', error);
-      toast.error('Failed to disapprove assessment');
+      console.error('Failed to disapprove assessment:', error);
+      toast.error(error.response?.data?.message || error.message || 'Failed to disapprove assessment');
     }
   }
 
-  const viewAssessment = (item)=>{
-    localStorage.setItem('assessment', JSON.stringify(item))
-    navigate('/assessment')
-  }
+  const viewAssessment = (item) => {
+    localStorage.setItem('assessment', JSON.stringify(item));
+    navigate('/assessment', { state: { assessment: item } });
+  };
   
   // use effect
   useEffect(() => {
@@ -127,23 +144,31 @@ const AssessmentsTable = ({ assessments, headers,language,user,id}) => {
     <div id="All" className="tab-pane">
       {/* Confirmation Modal */}
       <Modal show={showConfirmModal} onHide={handleCancel} centered>
-        <Modal.Header closeButton>
+        <Modal.Header closeButton={!confirming}>
           <Modal.Title>Confirm Action</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <p>
             Are you sure you want to {confirmAction === 'approve' ? 'approve' : 'disapprove'} this assessment?
           </p>
+          {confirmAction === 'disapprove' && <div className="mb-2">
+            <label className="form-label" htmlFor="assessment-disapproval-reason">Reason or correction requested (required)</label>
+            <textarea id="assessment-disapproval-reason" className="form-control" rows={4} maxLength={2000}
+              value={disapprovalReason} onChange={(event) => setDisapprovalReason(event.target.value)}
+              placeholder="Describe what needs to be corrected. This will be included in the Trace Agent notification." />
+            <small className="text-muted">{disapprovalReason.length}/2000 characters</small>
+          </div>}
         </Modal.Body>
         <Modal.Footer>
-          <button onClick={handleCancel} className="btn btn-secondary">
+          <button onClick={handleCancel} className="btn btn-secondary" disabled={confirming}>
             Cancel
           </button>
           <button 
             onClick={handleConfirm} 
+            disabled={confirming}
             className={`btn ${confirmAction === 'approve' ? 'btn-primary' : 'btn-danger'}`}
           >
-            Confirm
+            <BusyLabel busy={confirming} busyText={confirmAction === 'approve' ? 'Approving…' : 'Disapproving…'}>Confirm</BusyLabel>
           </button>
         </Modal.Footer>
       </Modal>
@@ -151,80 +176,18 @@ const AssessmentsTable = ({ assessments, headers,language,user,id}) => {
       {/* Assessment Details Modal */}
       <Modal size="xl" show={assessment} onEscapeKeyDown={()=>setassessment(null)}>
         <Modal.Header>
-            <h3>{assessment ? assessment[25] : `--`}</h3>
+            <h3>{assessment ? assessment.site_name : `--`}</h3>
             <Link onClick={()=>setassessment(null)} className="modal-dismiss">x</Link>
         </Modal.Header>
         <Modal.Body>
-        <div className="row">
-          <div className="col-lg-3">
-            <Accordion className="accordion accordion-primary" defaultActiveKey="0">
-              { firstHalf.map((header, i)=>{
-              return assessment ? assessment[headers.indexOf(header)] ? (<Accordion.Item className="accordion-item" key={i} eventKey={i}>
-                <Accordion.Header className="accordion-header rounded-lg">
-                  {header}
-                </Accordion.Header>
-                <Accordion.Collapse eventKey={i}>
-                    <div className="accordion-body">
-                      <p>{assessment ? assessment[headers.indexOf(header)] ? assessment[headers.indexOf(header)] : `--` : `--`}</p>
-                    </div>
-                </Accordion.Collapse>
-              </Accordion.Item>) : (<div></div>) : (<div></div>)
-              })
-              }
-            </Accordion>
+          <div className="row">
+            {(headers || []).map((field) => assessment?.[field] !== undefined && assessment?.[field] !== null && assessment?.[field] !== '' ? (
+              <div className="col-md-6 mb-3" key={field}>
+                <strong>{field}</strong>
+                <div>{String(assessment[field])}</div>
+              </div>
+            ) : null)}
           </div>
-          <div className="col-lg-3">
-            <Accordion className="accordion accordion-primary" defaultActiveKey="0">
-              { secondHalf.map((header, i)=>{
-                return assessment ? assessment[headers.indexOf(header)] ? (<Accordion.Item className="accordion-item" key={i} eventKey={i}>
-                <Accordion.Header className="accordion-header rounded-lg">
-                  {header}
-                </Accordion.Header>
-                <Accordion.Collapse eventKey={i}>
-                    <div className="accordion-body">
-                      <p>{assessment ? assessment[headers.indexOf(header)] ? assessment[headers.indexOf(header)] : `--` : `--`}</p>
-                    </div>
-                </Accordion.Collapse>
-              </Accordion.Item>) : (<div></div>) : (<div></div>)
-              })
-              }
-            </Accordion>
-          </div>
-          <div className="col-lg-3">
-            <Accordion className="accordion accordion-primary" defaultActiveKey="0">
-              { thirdHalf.map((header, i)=>{
-                return assessment ? assessment[headers.indexOf(header)] ? (<Accordion.Item className="accordion-item" key={i} eventKey={i}>
-                <Accordion.Header className="accordion-header rounded-lg">
-                  {header}
-                </Accordion.Header>
-                <Accordion.Collapse eventKey={i}>
-                    <div className="accordion-body">
-                      <p>{assessment ? assessment[headers.indexOf(header)] ? assessment[headers.indexOf(header)] : `--` : `--`}</p>
-                    </div>
-                </Accordion.Collapse>
-              </Accordion.Item>) : (<div></div>) : (<div></div>)
-              })
-              }
-            </Accordion>
-          </div>
-          <div className="col-lg-3">
-            <Accordion className="accordion accordion-primary" defaultActiveKey="0">
-              { fourthHalf.map((header, i)=>{
-                return assessment ? assessment[headers.indexOf(header)] ? (<Accordion.Item className="accordion-item" key={i} eventKey={i}>
-                <Accordion.Header className="accordion-header rounded-lg">
-                  {header}
-                </Accordion.Header>
-                <Accordion.Collapse eventKey={i}>
-                    <div className="accordion-body">
-                      <p>{assessment ? assessment[headers.indexOf(header)] ? assessment[headers.indexOf(header)] : `--` : `--`}</p>
-                    </div>
-                </Accordion.Collapse>
-              </Accordion.Item>) : (<></>) : (<></>)
-              })
-              }
-            </Accordion>
-          </div>
-        </div>
         </Modal.Body>
         <Modal.Footer>
         <button onClick={()=>setassessment(null)} className="btn btn-sm btn-warning">Close</button>
@@ -241,86 +204,60 @@ const AssessmentsTable = ({ assessments, headers,language,user,id}) => {
           >
             <thead>
               <tr role="row">
-                <th
-                  className="sorting"
-                  tabIndex="0" aria-controls="example5" rowSpan="1" colSpan="1"
-                  aria-label="Customer: activate to sort column ascending"
-                >
-                  {t("AssessmentStartDate")}
-                </th>
-                <th
-                  className="sorting"
-                  tabIndex="0" aria-controls="example5" rowSpan="1" colSpan="1"
-                  aria-label="Customer: activate to sort column ascending"
-                >
-                  {t("AssessmentEndDate")}
-                </th>
-                <th
-                  className="d-none d-lg-table-cell sorting" tabIndex="0" aria-controls="example5"
-                  rowSpan="1" colSpan="1" aria-label="Event NAME: activate to sort column ascending"
-                >
-                  {t("AssessmentType")}
-                </th>
+                <th className="sorting">Site Name</th>
+                <th className="sorting">Site Identification code</th>
+                <th className="d-none d-lg-table-cell sorting">permit_type</th>
                 <th
                   className="sorting" 
                 >
                   {("Action")}
                 </th>
-                {user.type === 'investor' && user.email === "info@minexx.co" && (
-                  <th className="sorting">
-                    {("Status")}
-                  </th>
-                )}
+                
               </tr>
             </thead>
 
             <tbody>
               {assessments.length === 0 ? <tr>
-                <td className="pa-5 text-center font-w200" colSpan={5}>{t("There are no assessments to display.")}</td>
+                <td className="pa-5 text-center font-w200" colSpan={4}>{t("There are no assessments to display.")}</td>
               </tr>
               : assessments.map( (doc, i) => <tr key={i} role="row" className="odd">
                 <td>
                   <div className="media align-items-center">
-                    <span>{ doc.general[22] }</span>
+                    <span>{ doc.site_name || "—" }</span>
                   </div>
                 </td>
                 <td>
                   <div className="media align-items-center">
-                    <span>{ doc.general[23] }</span>
+                    <span>{ doc.site_code || "—" }</span>
                   </div>
                 </td>
-                <td className="d-none d-lg-table-cell">{doc.general[24]}</td>
-                <td onClick={()=>viewAssessment(doc)} >
-                  <div className="d-flex">
-                    <Link to="" title="View Assessment Report" className="btn btn-primary light btn-sm px-4"><FontAwesomeIcon icon={icon({ name: 'eye' })} /></Link>
+                <td className="d-none d-lg-table-cell">{doc.permit_type || "—"}</td>
+                <td>
+                  <div className="d-flex flex-column align-items-start gap-2">
+                    <button type="button" onClick={() => viewAssessment(doc)} title="View Assessment Report" aria-label="View assessment" className="btn btn-primary light btn-sm px-4">
+                      <FontAwesomeIcon icon={icon({ name: 'eye' })} />
+                    </button>
+                    {doc.Status === 'Approved' && (
+                      <Link to={`/assessment-document-signing/${doc.id}`} className="btn btn-outline-primary btn-sm">
+                        {isSupervisor(user) ? 'Sign & export PDF' : 'View report PDF'}
+                      </Link>
+                    )}
+                    {(doc.canApprove && isSupervisor(user)) && (
+                      <div className="d-flex gap-2">
+                        {doc.Status === 'Approved' ? (
+                          <span className="badge badge-success badge-lg">Approved</span>
+                        ) : doc.Status === 'Disapproved' ? (
+                          <span className="badge badge-danger badge-lg">Disapproved</span>
+                        ) : (
+                          <>
+                            <button className="btn btn-primary btn-sm" onClick={() => openConfirmModal('approve', doc.id)}>Approve</button>
+                            <button className="btn btn-danger btn-sm" onClick={() => openConfirmModal('disapprove', doc.id)}>Disapprove</button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </td>
-                {user.type === 'investor' && user.email === "info@minexx.co" && (
-                  <td>
-                    <div className="d-flex gap-2">
-                      {doc.status === 'Approved' ? (
-                        <span className="badge badge-success badge-lg">Approved</span>
-                      ) : doc.status === 'Disapproved' ? (
-                        <span className="badge badge-danger badge-lg">Disapproved</span>
-                      ) : (
-                        <>
-                          <button 
-                            className="btn btn-primary btn-sm" 
-                            onClick={() => openConfirmModal('approve', id)}
-                          >
-                            Approve
-                          </button>
-                          <button 
-                            className="btn btn-danger btn-sm" 
-                            onClick={() => openConfirmModal('disapprove', id)}
-                          >
-                            Disapprove
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                )}
               </tr>)}
             </tbody>
           </table>

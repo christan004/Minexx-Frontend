@@ -1,3 +1,6 @@
+import {isReviewOwner} from '../../../services/reviewAccess';
+import RecordEditButton from '../../components/SupervisorEdit';
+import { isSupervisor } from '../../../services/reviewAccess';
 import React, { useState, useEffect, useContext } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Modal, Nav, Tab } from 'react-bootstrap';
@@ -15,6 +18,7 @@ import { Logout } from '../../../store/actions/AuthActions';
 import { useDispatch } from 'react-redux';
 import { toast } from 'react-toastify';
 import { translations } from '../../pages/Locations/MinesTranslation';
+import BusyLabel from '../../components/BusyLabel';
 
 const Mine = ({ language }) => {
     const { id } = useParams();
@@ -28,6 +32,8 @@ const Mine = ({ language }) => {
     const [attachment, setattachment] = useState();
     const [videos, setvideos] = useState([]);
     const [incidentview, setincidentview] = useState();
+    const [editingIncident, setEditingIncident] = useState(false);
+    const [incidentDraft, setIncidentDraft] = useState({});
     const [headers, setheaders] = useState([]);
     const [incidents, setincidents] = useState([]);
     const [picture, setpicture] = useState();
@@ -39,6 +45,7 @@ const Mine = ({ language }) => {
     const [activeTab, setActiveTab] = useState('basic');
     const [loadedTabs, setLoadedTabs] = useState(new Set());
     const user = JSON.parse(localStorage.getItem(`_authUsr`));
+    const isIncidentEditor = isSupervisor(user);
 
     // Multi-select state
     const [selectedIncidents, setSelectedIncidents] = useState(new Set());
@@ -48,8 +55,10 @@ const Mine = ({ language }) => {
         show: false,
         action: null, // 'approve', 'disapprove', 'bulkApprove', 'bulkDisapprove'
         incidentId: null,
-        message: ''
+        message: '',
+        reason: ''
     });
+    const selectedReviewableCount = incidents.filter((incident) => selectedIncidents.has(incident.id) && isReviewOwner() && incident.canReviewApproval).length;
 
     // Loading states for each tab
     const [loadingStates, setLoadingStates] = useState({
@@ -147,40 +156,53 @@ const Mine = ({ language }) => {
             show: true,
             action,
             incidentId,
-            message
+            message,
+            reason: ''
         });
     };
 
     // Hide confirmation dialog
+    const [confirmBusy, setConfirmBusy] = useState(false);
     const hideConfirmDialog = () => {
+        if (confirmBusy) return;
         setConfirmDialog({
             show: false,
             action: null,
             incidentId: null,
-            message: ''
+            message: '',
+            reason: ''
         });
     };
 
     // Handle confirmation
     const handleConfirm = async () => {
-        const { action, incidentId } = confirmDialog;
-        hideConfirmDialog();
-
+        const { action, incidentId, reason } = confirmDialog;
+        if ((action === 'disapprove' || action === 'bulkDisapprove') && !reason.trim()) {
+            toast.error('A rejection reason is required.');
+            return;
+        }
+        // Keep the dialog open with a progress label until the server answers.
+        setConfirmBusy(true);
+        try {
         switch(action) {
             case 'approve':
                 await executeApprove(incidentId);
                 break;
             case 'disapprove':
-                await executeDisapprove(incidentId);
+                await executeDisapprove(incidentId, reason);
                 break;
             case 'bulkApprove':
                 await executeBulkApprove();
                 break;
             case 'bulkDisapprove':
-                await executeBulkDisapprove();
+                await executeBulkDisapprove(reason);
                 break;
             default:
                 break;
+        }
+        } finally {
+            setConfirmBusy(false);
+            setConfirmDialog({ show: false, action: null, incidentId: null, message: '', reason: '' });
         }
     };
 
@@ -242,7 +264,7 @@ const Mine = ({ language }) => {
         setassessments(response.data.assessments);
         setheaders(response.data.header);
         if (response.data.assessments.length > 0) {
-            setlocation(response.data.assessments[0].general[4]);
+            setlocation(response.data.assessments[0].province);
         }
         setLoadedTabs(prev => new Set(prev).add('assessments'));
         setLoadedTabs(prev => new Set(prev).add('map'));
@@ -279,8 +301,8 @@ const Mine = ({ language }) => {
     const executeApprove = async (incidentID) => {
         setTabLoading('incidents', true);
         try {
-            const response = await axiosInstance.post(`incident/approve/${incidentID}`);
-            toast.success(response.data.message || 'Incident approved successfully');
+            await axiosInstance.patch(`approval-workflow/${access}/incident/${encodeURIComponent(incidentID)}/decision`, { decision: 'approve' });
+            toast.success('Incident approved successfully');
             await fetchIncidents();
         } catch (err) {
             handleError(err);
@@ -290,11 +312,11 @@ const Mine = ({ language }) => {
     };
            
     // Execute disapprove (called after confirmation)
-    const executeDisapprove = async (incidentID) => {
+    const executeDisapprove = async (incidentID, reason) => {
         setTabLoading('incidents', true);
         try {
-            const response = await axiosInstance.delete(`incident/disapproved/${incidentID}`);
-            toast.success(response.data.message || 'Incident disapproved successfully');
+            await axiosInstance.patch(`approval-workflow/${access}/incident/${encodeURIComponent(incidentID)}/decision`, { decision: 'reject', reason });
+            toast.success('Incident returned to the assigned Trace Agent for correction.');
             await fetchIncidents();
         } catch (err) {
             handleError(err);
@@ -307,9 +329,9 @@ const Mine = ({ language }) => {
     const executeBulkApprove = async () => {
         setTabLoading('incidents', true);
         try {
-            const incidentIds = Array.from(selectedIncidents);
+            const incidentIds = incidents.filter((incident) => selectedIncidents.has(incident.id) && isReviewOwner() && incident.canReviewApproval).map((incident) => incident.id);
             const promises = incidentIds.map(incidentId => 
-                axiosInstance.post(`incident/approve/${incidentId}`)
+                axiosInstance.patch(`approval-workflow/${access}/incident/${encodeURIComponent(incidentId)}/decision`, { decision: 'approve' })
             );
             
             const results = await Promise.allSettled(promises);
@@ -334,12 +356,12 @@ const Mine = ({ language }) => {
     };
 
     // Execute bulk disapprove (called after confirmation)
-    const executeBulkDisapprove = async () => {
+    const executeBulkDisapprove = async (reason) => {
         setTabLoading('incidents', true);
         try {
-            const incidentIds = Array.from(selectedIncidents);
+            const incidentIds = incidents.filter((incident) => selectedIncidents.has(incident.id) && isReviewOwner() && incident.canReviewApproval).map((incident) => incident.id);
             const promises = incidentIds.map(incidentId => 
-                axiosInstance.delete(`incident/disapproved/${incidentId}`)
+                axiosInstance.patch(`approval-workflow/${access}/incident/${encodeURIComponent(incidentId)}/decision`, { decision: 'reject', reason })
             );
             
             const results = await Promise.allSettled(promises);
@@ -358,6 +380,39 @@ const Mine = ({ language }) => {
             await fetchIncidents();
         } catch (err) {
             handleError(err);
+        } finally {
+            setTabLoading('incidents', false);
+        }
+    };
+
+    const startIncidentEdit = () => {
+        setIncidentDraft({
+            date: incidentview?.date ? String(incidentview.date).slice(0, 10) : '',
+            reportedOn: incidentview?.reportedOn ? String(incidentview.reportedOn).slice(0, 10) : '',
+            reportedBy: incidentview?.reportedBy || '',
+            location: incidentview?.location || '',
+            riskCategory: incidentview?.riskCategory || '',
+            indicator: incidentview?.indicator || '',
+            description: incidentview?.description || '',
+            detailedDescription: incidentview?.detailedDescription || '',
+            score: incidentview?.score ?? '',
+            level: incidentview?.level || '',
+            source: incidentview?.source || '',
+        });
+        setEditingIncident(true);
+    };
+
+    const saveIncidentEdit = async () => {
+        if (!incidentview?.id) return;
+        setTabLoading('incidents', true);
+        try {
+            await axiosInstance.patch(`incidents/${encodeURIComponent(incidentview.id)}`, incidentDraft);
+            toast.success('Incident updated successfully.');
+            setEditingIncident(false);
+            setincidentview(null);
+            await fetchIncidents();
+        } catch (error) {
+            toast.error(error.response?.data?.message || error.message || 'Failed to update incident.');
         } finally {
             setTabLoading('incidents', false);
         }
@@ -440,14 +495,20 @@ const Mine = ({ language }) => {
                     </Modal.Header>
                     <Modal.Body>
                         <p className="mb-0">{confirmDialog.message}</p>
+                        {(confirmDialog.action === 'disapprove' || confirmDialog.action === 'bulkDisapprove') && <div className="mt-3">
+                            <label className="form-label" htmlFor="mine-incident-rejection-reason">Reason for rejection (required)</label>
+                            <textarea id="mine-incident-rejection-reason" className="form-control" rows={4} maxLength={4000} value={confirmDialog.reason}
+                                onChange={(event) => setConfirmDialog((current) => ({ ...current, reason: event.target.value }))} />
+                        </div>}
                     </Modal.Body>
                     <Modal.Footer>
-                        <button className='btn btn-secondary' onClick={hideConfirmDialog}>Cancel</button>
+                        <button className='btn btn-secondary' onClick={hideConfirmDialog} disabled={confirmBusy}>Cancel</button>
                         <button 
-                            className={`btn ${confirmDialog.action?.includes('approve') ? 'btn-success' : 'btn-danger'}`}
+                            className={`btn ${['approve', 'bulkApprove'].includes(confirmDialog.action) ? 'btn-success' : 'btn-danger'}`}
                             onClick={handleConfirm}
+                            disabled={confirmBusy}
                         >
-                            OK
+                            <BusyLabel busy={confirmBusy} busyText={['approve', 'bulkApprove'].includes(confirmDialog.action) ? 'Approving…' : 'Disapproving…'}>OK</BusyLabel>
                         </button>
                     </Modal.Footer>
                 </Modal>
@@ -472,6 +533,36 @@ const Mine = ({ language }) => {
                         <Link className='modal-dismiss' onClick={() => setincidentview(null)}>x</Link>
                     </Modal.Header>
                     <Modal.Body>
+                        {editingIncident ? (
+                            <div className="row g-3">
+                                {[
+                                    ['date', 'Incident date', 'date'],
+                                    ['reportedOn', 'Date of reporting', 'date'],
+                                    ['reportedBy', 'Reporter name', 'text'],
+                                    ['location', 'Incident location', 'text'],
+                                    ['riskCategory', 'Risk category', 'text'],
+                                    ['indicator', 'Incident indicator', 'text'],
+                                    ['description', 'Description', 'textarea'],
+                                    ['detailedDescription', 'Detailed description', 'textarea'],
+                                    ['score', 'Incident score', 'number'],
+                                    ['level', 'Incident level', 'text'],
+                                    ['source', 'Source of information', 'text'],
+                                ].map(([field, label, type]) => (
+                                    <div className="col-md-6" key={field}>
+                                        <label className="form-label" htmlFor={`incident-edit-${field}`}>{label}</label>
+                                        {type === 'textarea' ? (
+                                            <textarea id={`incident-edit-${field}`} className="form-control" rows={3}
+                                                value={incidentDraft[field] ?? ''}
+                                                onChange={(event) => setIncidentDraft((current) => ({...current, [field]: event.target.value}))} />
+                                        ) : (
+                                            <input id={`incident-edit-${field}`} className="form-control" type={type}
+                                                value={incidentDraft[field] ?? ''}
+                                                onChange={(event) => setIncidentDraft((current) => ({...current, [field]: event.target.value}))} />
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
                         <Tab.Container defaultActiveKey="incidentInfo">
                             <Nav as="ul" className="nav nav-pills review-tab" role="tablist">
                                 <Nav.Item as="li" className="nav-item">
@@ -521,8 +612,14 @@ const Mine = ({ language }) => {
                                 </Tab.Pane>
                             </Tab.Content>
                         </Tab.Container>
+                        )}
                     </Modal.Body>
                     <Modal.Footer>
+                        {isIncidentEditor && !editingIncident && <button onClick={startIncidentEdit} className="btn btn-sm btn-primary">Edit Incident</button>}
+                        {isIncidentEditor && editingIncident && <>
+                            <button onClick={() => setEditingIncident(false)} className="btn btn-sm btn-secondary">Cancel</button>
+                            <button onClick={saveIncidentEdit} className="btn btn-sm btn-success" disabled={loadingStates.incidents}>Save Changes</button>
+                        </>}
                         <button onClick={() => setincidentview(null)} className='btn btn-sm btn-outline-warning'>Dismiss</button>
                     </Modal.Footer>
                 </Modal>
@@ -636,7 +733,7 @@ const Mine = ({ language }) => {
                                                     <div className="d-flex justify-content-between align-items-center">
                                                         <div>
                                                             <span className="me-3 text-muted fw-bold">
-                                                                {selectedIncidents.size} incident(s) selected
+                                                                {selectedReviewableCount} reviewable incident(s) selected
                                                             </span>
                                                             <button 
                                                                 className="btn btn-sm btn-outline-secondary"
@@ -649,14 +746,16 @@ const Mine = ({ language }) => {
                                                             <button 
                                                                 className="btn btn-sm btn-success me-2"
                                                                 onClick={() => showConfirmDialog('bulkApprove')}
+                                                                disabled={!selectedReviewableCount}
                                                             >
-                                                                Approve Selected ({selectedIncidents.size})
+                                                                Approve Selected ({selectedReviewableCount})
                                                             </button>
                                                             <button 
                                                                 className="btn btn-sm btn-danger"
                                                                 onClick={() => showConfirmDialog('bulkDisapprove')}
+                                                                disabled={!selectedReviewableCount}
                                                             >
-                                                                Disapprove Selected ({selectedIncidents.size})
+                                                                Disapprove Selected ({selectedReviewableCount})
                                                             </button>
                                                         </div>
                                                     </div>
@@ -679,7 +778,7 @@ const Mine = ({ language }) => {
                                                     className={`media align-items-center border-bottom p-md-4 p-3 cursor-pointer ${selectedIncidents.has(incident.id) ? 'bg-light' : ''}`}
                                                     key={incident.id}
                                                   >
-                                                    {user.type === 'investor' && user.email === "info@minexx.co" && (
+                                                    {isReviewOwner() && incident.canReviewApproval && (
                                                       <div className="form-check me-3">
                                                         <input 
                                                           className="form-check-input" 
@@ -728,12 +827,11 @@ const Mine = ({ language }) => {
                                                       </div>
                                                     </div>
                                                     
+                                                    {incident.canEditRecord && <div className="ms-3"><RecordEditButton platform={access} moduleKey="incident" recordId={incident.id} onSaved={() => fetchIncidents()} /></div>}
                                                     {/* Action buttons or approved status */}
-                                                    {user.type === 'investor' && user.email === "info@minexx.co" && (
+                                                    {isReviewOwner() && incident.canReviewApproval ? (
                                                       <div className="ms-3 d-flex gap-2">
-                                                        {incident.Status === 'Approved' ? (
-                                                          <span className='badge bg-success fs-14 px-3 py-2'>Approved</span>
-                                                        ) : (
+                                                        {incident.approvalStatus === 'Pending Approval' ? (
                                                           <>
                                                             <button 
                                                               className='btn btn-sm btn-success' 
@@ -754,9 +852,9 @@ const Mine = ({ language }) => {
                                                               Disapprove
                                                             </button>
                                                           </>
-                                                        )}
+                                                        ) : <span className={`badge fs-14 px-3 py-2 ${incident.approvalStatus === 'Approved' ? 'bg-success' : 'bg-danger'}`}>{incident.approvalStatus}</span>}
                                                       </div>
-                                                    )}
+                                                    ) : isReviewOwner() && <span className={`badge ms-3 fs-14 px-3 py-2 ${incident.approvalStatus === 'Approved' ? 'bg-success' : incident.approvalStatus === 'Not Approved' ? 'bg-danger' : 'bg-warning'}`}>{incident.approvalStatus || 'Approved'}</span>}
                                                   </div>
                                                 ))
                                             )}

@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useContext, useRef } from 'react';
 import { Button, Modal, Dropdown, Nav, Tab, Table, ListGroup, Spinner } from 'react-bootstrap';
 import { Card, Form, InputGroup } from 'react-bootstrap';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import SubmissionDecision from './SubmissionDecision';
+import { isReviewOwner } from '../../services/reviewAccess';
 import { ThemeContext } from '../../context/ThemeContext';
 import { baseURL_ } from '../../config'
 import moment from 'moment';
@@ -68,6 +70,14 @@ const Reports = ({ language, country }) => {
     const user = JSON.parse(localStorage.getItem(`_authUsr`) || '{}');
     const isGoldTogoUser = user?.access === 'Gold_Togo' || user?.access === 'Gold-Togo';
     const canVerify = CAN_VERIFY.includes(user?.email);
+    // Email links open a trace record: /reports/trace?company=<id>&tab=<tab>&record=<id>
+    const reviewOwner = isReviewOwner(user);
+    const [searchParams] = useSearchParams();
+    const linkedCompany = searchParams.get('company');
+    const linkedRecord = searchParams.get('record');
+    const [traceTab, setTraceTab] = useState(['production', 'bags', 'processing', 'bags_proc', 'blending', 'drums', 'purchase', 'exports'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'production');
+    const linkApplied = useRef(false);
+    const recordShown = useRef(false);
     
     const [attachment, setattachment] = useState()
     const [loading, setLoading] = useState(false);
@@ -661,6 +671,41 @@ const Reports = ({ language, country }) => {
             }
         })
     }
+
+    // Trace modules: approve / disapprove per record (review owner only).
+    const updateTraceDecision = (moduleKey, id, status) => settrace(current => {
+        const mark = row => String(moduleKey === 'blending' ? row.ID : row.id) === String(id) ? { ...row, approvalStatus: status, canReviewApproval: false } : row;
+        if (moduleKey === 'blending') return { ...current, blending: { ...current.blending, rows: (current.blending?.rows || []).map(mark) } };
+        const key = { production: 'production', bag: 'bags', processing: 'processing', proc_bag: 'bags_proc' }[moduleKey];
+        return { ...current, [key]: (current[key] || []).map(mark) };
+    });
+    const decisionCell = (moduleKey, row, recordId) => reviewOwner
+        ? <td><SubmissionDecision moduleKey={moduleKey} row={row} recordId={recordId} onDecision={(id, status) => updateTraceDecision(moduleKey, id, status)} onEdited={() => loadReport()} /></td>
+        : null;
+    const rowHighlight = id => linkedRecord && String(id) === linkedRecord ? 'table-warning' : undefined;
+
+    useEffect(() => {
+        if (type !== 'trace' || !linkedCompany || linkApplied.current || !companies.length) return;
+        linkApplied.current = true;
+        const match = companies.find(item => String(item.id) === linkedCompany);
+        if (match) setcompany(match);
+    }, [type, companies, linkedCompany]);
+
+    useEffect(() => {
+        if (type !== 'trace' || !linkedRecord || recordShown.current) return;
+        const pageOf = list => {
+            const index = (Array.isArray(list) ? list : []).findIndex(row => String(row.id) === linkedRecord);
+            return index < 0 ? null : Math.floor(index / 20) + 1;
+        };
+        const pages = { bags: [pageOf(trace.bags), setbagsPage], processing: [pageOf(trace.processing), setprocPage], bags_proc: [pageOf(trace.bags_proc), setbagsProcPage] };
+        const found = Object.values(pages).some(([page]) => page) ||
+            (Array.isArray(trace.production) && trace.production.some(row => String(row.id) === linkedRecord)) ||
+            (trace.blending?.rows || []).some(row => String(row.ID) === linkedRecord);
+        if (!found) return;
+        recordShown.current = true;
+        Object.values(pages).forEach(([page, setPage]) => page && setPage(page));
+        setTimeout(() => document.querySelector('#report_wrapper tr.table-warning, tr.table-warning')?.scrollIntoView({ block: 'center' }), 300);
+    }, [type, trace, linkedRecord]);
 
     const changeCompany = (e) => {
         const input = e.currentTarget.value
@@ -3354,7 +3399,7 @@ const Reports = ({ language, country }) => {
                                                             </select>
                                                         </div>
                                                     </div>
-                                                    <Tab.Container defaultActiveKey="production">
+                                                    <Tab.Container activeKey={traceTab} onSelect={key => key && setTraceTab(key)}>
                                                         <Nav as="ul" className="nav nav-pills review-tab" role="tablist">
                                                             <Nav.Item as="li" className="nav-item">
                                                                 <Nav.Link className="nav-link  px-2 px-lg-3" to="#production" role="tab" eventKey="production">
@@ -3449,12 +3494,13 @@ const Reports = ({ language, country }) => {
                                                                                         <th className="text-center text-dark">
                                                                                             {t("Note")}
                                                                                         </th>
+                                                                                        {reviewOwner && <th className="text-center text-dark">Status</th>}
                                                                                         {canVerify && <th className="text-center text-dark">{t("Chain Verify")}</th>}
                                                                                     </tr>
                                                                                 </thead>
                                                                                 <tbody>
                                                                                     {
-                                                                                        trace.production.map((prod, i) => <tr key={`prod${i}`}>
+                                                                                        trace.production.map((prod, i) => <tr key={`prod${i}`} className={rowHighlight(prod.id)}>
                                                                                             <td>{prod.picture ? <img alt='' className='rounded mt-4' style={{ objectFit: 'cover' }} width={'128px'} height={'128px'} src={`https://lh3.googleusercontent.com/d/${prod.picture}=w2160?authuser=0`} /> : 'No Picture'}</td>
                                                                                             <td>{prod.weight}</td>
                                                                                             <td>{prod.location}</td>
@@ -3464,6 +3510,7 @@ const Reports = ({ language, country }) => {
                                                                                             <td>{prod.bags}</td>
                                                                                             <td>{prod.totalWeight}</td>
                                                                                             <td>{prod.note}</td>
+                                                                                            {decisionCell('production', prod, prod.id)}
                                                                                             <td><ChainVerifyButton endpoint={`production/${encodeURIComponent(getProductionTagNumber(prod))}/verify`} identifier={getProductionTagNumber(prod)} stage="Production" /></td>
                                                                                         </tr>)
                                                                                     }
@@ -3595,12 +3642,13 @@ const Reports = ({ language, country }) => {
                                                                                                 <th className="text-center text-dark">
                                                                                                     {t("ProductionID")}
                                                                                                 </th>
+                                                                                                {reviewOwner && <th className="text-center text-dark">Status</th>}
                                                                                                 {canVerify && <th className="text-center text-dark">{t("Chain Verify")}</th>}
                                                                                             </tr>
                                                                                         </thead>
                                                                                         <tbody>
                                                                                             {
-                                                                                                paginate(trace?.bags || [], bagsPage, 20).map((bag, i) => <tr key={`bag${i}`}>
+                                                                                                paginate(trace?.bags || [], bagsPage, 20).map((bag, i) => <tr key={`bag${i}`} className={rowHighlight(bag.id)}>
                                                                                                     <td>{bag.tag}</td>
                                                                                                     <td>{bag.weight}</td>
                                                                                                     <td>{bag.tunnel}</td>
@@ -3615,6 +3663,7 @@ const Reports = ({ language, country }) => {
                                                                                                     <td>{bag.itinerary}</td>
                                                                                                     <td>{bag.time}</td>
                                                                                                     <td>{bag.production}</td>
+                                                                                                    {decisionCell('bag', bag, bag.id)}
                                                                                                     <td><ChainVerifyButton endpoint={`bags/${encodeURIComponent(bag.id || bag.ID)}/verify`} identifier={bag.id || bag.ID} stage="Bag" /></td>
                                                                                                 </tr>)
                                                                                             }
@@ -3776,6 +3825,7 @@ const Reports = ({ language, country }) => {
                                                                                                 <th className="text-center text-dark">
                                                                                                     {t("LotNumber")}
                                                                                                 </th>
+                                                                                                {reviewOwner && <th className="text-center text-dark">Status</th>}
                                                                                                 {canVerify && (
                                                                                                     <th className="text-center text-dark">{t("Chain Verify")}</th>
                                                                                                 )}
@@ -3783,7 +3833,7 @@ const Reports = ({ language, country }) => {
                                                                                         </thead>
                                                                                         <tbody>
                                                                                             {
-                                                                                                paginate(trace.processing, procPage, sort).map(proc => <tr key={proc.id}>
+                                                                                                paginate(trace.processing, procPage, sort).map(proc => <tr key={proc.id} className={rowHighlight(proc.id)}>
                                                                                                     <td>{proc.picture ? <img alt='' className='rounded mt-4' style={{ objectFit: 'cover' }} width={'128px'} height={'128px'} src={`https://lh3.googleusercontent.com/d/${proc.picture}=w2160?authuser=0`} /> : 'No Picture'}</td>
                                                                                                     <td>{proc.date}</td>
                                                                                                     <td>{proc.location}</td>
@@ -3813,6 +3863,7 @@ const Reports = ({ language, country }) => {
                                                                                                     <td>{proc.paymentMethod}</td>
                                                                                                     <td>{proc.security}</td>
                                                                                                     <td>{proc.lot}</td>
+                                                                                                    {decisionCell('processing', proc, proc.id)}
                                                                                                     <td><ChainVerifyButton endpoint={`processing/${encodeURIComponent(proc.id || proc.ID)}/verify`} identifier={proc.id || proc.ID} stage="Processing" /></td>
                                                                                                 </tr>)
                                                                                             }
@@ -3906,6 +3957,7 @@ const Reports = ({ language, country }) => {
                                                                                                 <th className="text-center text-dark">
                                                                                                     {t("Grade")}
                                                                                                 </th>
+                                                                                                {reviewOwner && <th className="text-center text-dark">Status</th>}
                                                                                                 {canVerify && (
                                                                                                     <th className="text-center text-dark">{t("Chain Verify")}</th>
                                                                                                 )}
@@ -3913,7 +3965,7 @@ const Reports = ({ language, country }) => {
                                                                                         </thead>
                                                                                         <tbody>
                                                                                             {
-                                                                                                paginate(trace?.bags_proc, bagsProcPage, 20).map((bag, i) => <tr key={`bag${i}`}>
+                                                                                                paginate(trace?.bags_proc, bagsProcPage, 20).map((bag, i) => <tr key={`bag${i}`} className={rowHighlight(bag.id)}>
                                                                                                     <td>{bag.tag}</td>
                                                                                                     <td>{bag.weight}</td>
                                                                                                     <td>{bag.processing}</td>
@@ -3925,6 +3977,7 @@ const Reports = ({ language, country }) => {
                                                                                                     <td>{bag.color}</td>
                                                                                                     <td>{bag.mineral}</td>
                                                                                                     <td>{bag.grade}</td>
+                                                                                                    {decisionCell('proc_bag', bag, bag.id)}
                                                                                                     <td><ChainVerifyButton endpoint={`proc-bags/${encodeURIComponent(bag.id || bag.ID)}/verify`} identifier={bag.id || bag.ID} stage="Processed bag" /></td>
                                                                                                 </tr>)
                                                                                             }{
@@ -4007,6 +4060,7 @@ const Reports = ({ language, country }) => {
                                                                                                         >
                                                                                                             {t(header)}
                                                                                                         </th>)}
+                                                                                                        {reviewOwner && <th className="text-center text-dark">Status</th>}
                                                                                                         {canVerify && (
                                                                                                             <th className="sorting">{t("Chain Verify")}</th>
                                                                                                         )}
@@ -4019,7 +4073,7 @@ const Reports = ({ language, country }) => {
                                                                                                         </tr>
                                                                                                     ) : (
                                                                                                         trace.blending['rows'].map((row, index) => (
-                                                                                                            <tr key={`blending-${row.ID || index}`}>
+                                                                                                            <tr key={`blending-${row.ID || index}`} className={rowHighlight(row.ID)}>
                                                                                                                 {trace.blending['header'].map((headerKey) => {
                                                                                                                     const fieldValue = row[headerKey];
                                                                                                                     const isImageColumn = imageColumns.has(headerKey);
@@ -4042,6 +4096,7 @@ const Reports = ({ language, country }) => {
                                                                                                                         </td>
                                                                                                                     );
                                                                                                                 })}
+                                                                                                                {decisionCell('blending', row, row.ID)}
                                                                                                                 <td><ChainVerifyButton endpoint={`blending/lot/${encodeURIComponent(row.ID || row.id)}/verify`} identifier={row.ID || row.id} stage="Blending" /></td>
                                                                                                             </tr>
                                                                                                         ))

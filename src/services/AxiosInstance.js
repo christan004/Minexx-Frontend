@@ -55,7 +55,12 @@ axiosInstance.interceptors.request.use((config) => {
 
 // Response interceptor for error handling
 axiosInstance.interceptors.response.use(
-    response => response,
+    response => {
+        // The API renews an expired access token and returns it in this header; keep it for later requests.
+        const renewed = response.headers?.['x-access-token'];
+        if (renewed) localStorage.setItem('_authTkn', renewed);
+        return response;
+    },
     error => {
         if (error.response?.status === 401) {
             // Handle authentication errors

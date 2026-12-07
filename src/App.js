@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
+import { refreshUserRoles } from './services/reviewAccess';
 
 /// Components
 import Index from "./jsx";
@@ -9,6 +10,7 @@ import { checkAutoLogin, showIdleWarning } from './services/AuthService';
 import { isAuthenticated } from './store/selectors/AuthSelectors';
 import useIdleTimer from './hooks/useIdleTimer';
 import { initializeAccessControl } from './services/AccessControl';
+import { rememberRedirect, peekRedirect, clearRedirect } from './services/postLoginRedirect';
 
 /// Style
 import "./vendor/bootstrap-select/dist/css/bootstrap-select.min.css";
@@ -53,6 +55,20 @@ function withRouter(Component) {
     return ComponentWithRouterProp;
 }
 
+// Keeps the requested page (e.g. an email link) before sending a signed-out visitor to /login.
+function RedirectToLogin() {
+    const location = useLocation();
+    rememberRedirect(location.pathname + location.search);
+    return <Navigate to="/login" replace />;
+}
+
+// Once signed in, /login continues to the remembered page, or the dashboard.
+function AfterLogin() {
+    const target = peekRedirect('/');
+    useEffect(() => { clearRedirect(); }, []);
+    return <Navigate to={target} replace />;
+}
+
 function App(props) {
     const dispatch = useDispatch();
     const navigate = useNavigate();
@@ -61,6 +77,11 @@ function App(props) {
         checkAutoLogin(dispatch, navigate);
         initializeAccessControl();
     }, []);
+
+    // Pick up roles granted or removed since sign-in (e.g. the supervisor role).
+    useEffect(() => {
+        if (props.isAuthenticated) refreshUserRoles();
+    }, [props.isAuthenticated]);
 
     const handleIdleLogout = () => {
         console.log('User idle for 10 minutes - logging out');
@@ -77,7 +98,7 @@ function App(props) {
             <Suspense fallback={Preloader}>
                 <Routes>
                     {/* Redirect /login back to dashboard if already authenticated */}
-                    <Route path='/login' element={<Navigate to="/" replace />} />
+                    <Route path='/login' element={<AfterLogin />} />
                     <Route path='/*' element={<Index />} />
                 </Routes>
             </Suspense>
@@ -92,7 +113,7 @@ function App(props) {
                         <Route path='/kyc-login' element={<KycLogin />} />
                         <Route path='/kyc_upload/:id' element={<KycUpload />} />
                         {/* Catch-all: redirect unauthenticated users to login */}
-                        <Route path='*' element={<Navigate to="/login" replace />} />
+                        <Route path='*' element={<RedirectToLogin />} />
                     </Routes>
                 </Suspense>
             </div>

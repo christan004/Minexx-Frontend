@@ -1,3 +1,5 @@
+import {isReviewOwner} from '../../../services/reviewAccess';
+import ExportReview, {ReviewStatus} from '../ExportReview';
 import React, { useContext, useEffect, useState, useMemo, useCallback } from "react";
 import { Link, useNavigate } from 'react-router-dom';
 import { baseURL_ } from "../../../config";
@@ -54,7 +56,8 @@ const Exports = ({ language, country }) => {
     const access = localStorage.getItem(`_dash`) || '3ts';
     const user = JSON.parse(localStorage.getItem(`_authUsr`));
     const canVerify = CAN_VERIFY.includes(user?.email);
-    const PAGE_SIZE = 20;
+    const [hasMore, setHasMore] = useState(false);
+    const PAGE_SIZE = 10;
     const [currentPage, setCurrentPage] = useState(1);
 
     // Memoized translations function to avoid recreating on every render
@@ -77,20 +80,21 @@ const Exports = ({ language, country }) => {
     }, [country]);
 
     // Fetch exports and progress data
-    const fetchExports = useCallback(async () => {
+    const fetchExports = useCallback(async (signal) => {
         try {
             setLoading(true);
 
             let response = await axiosInstance.get(`exports`, {
+                signal,
                 params: {
+                    page: currentPage, pageSize: PAGE_SIZE, search: searchInput,
                     country: normalizedCountry,
                 }
             });
 
-            // Sort the export data by date with latest first
-            const exportData = response.data.exports.sort((a, b) => {
-                return new Date(b.date) - new Date(a.date);
-            });
+            if (signal.aborted) return;
+            const exportData = response.data.exports;
+            setHasMore(response.data.hasMore);
 
             setExports(exportData);
 
@@ -100,7 +104,7 @@ const Exports = ({ language, country }) => {
                 .map(item => ({
                     id: item.exportationID,
                     promise: axiosInstance.get(`progressbar`, {
-                        params: { id: item.exportationID }
+                        signal, params: { id: item.exportationID }
                     }).catch(err => {
                         console.error(`Failed to fetch progress for ${item.exportationID}:`, err);
                         return { data: { progressbarExport: [{ percentage: 0 }] } };
@@ -122,6 +126,7 @@ const Exports = ({ language, country }) => {
                 }
             });
 
+            if (signal.aborted) return;
             setProgressData(progressDataObj);
 
             // Initialize container status from export data
@@ -135,6 +140,9 @@ const Exports = ({ language, country }) => {
 
             setLoading(false);
         } catch (err) {
+            if (signal.aborted) return;
+            setExports([]);
+            setHasMore(false);
             setLoading(false);
             if (err.response?.code === 403) {
                 dispatch(Logout(navigate));
@@ -142,7 +150,7 @@ const Exports = ({ language, country }) => {
                 console.log(err.message || "Failed to fetch exports");
             }
         }
-    }, [normalizedCountry, dispatch, navigate]);
+    }, [normalizedCountry, dispatch, navigate, currentPage, searchInput, access]);
 
     const handleApprove = useCallback(async (exportId) => {
         try {
@@ -169,43 +177,11 @@ const Exports = ({ language, country }) => {
         }
     }, [dispatch, navigate]);
 
-    // Filtered exports using useMemo to avoid recalculating on every render
-    const filtered = useMemo(() => {
-        if (!searchInput) return exports;
-
-        const input = searchInput.toLowerCase();
-        let filteredData = [];
-
-        if (access === '3ts') {
-            filteredData = exports.filter(exp =>
-                (exp.exportationID?.toLowerCase() || '').includes(input) ||
-                (exp.company?.name?.toLowerCase() || '').includes(input)
-            );
-        } else {
-            filteredData = exports.filter(exp =>
-                (exp[tablehead.indexOf('Transaction Unique ID')]?.toLowerCase() || '').includes(input) ||
-                (exp[tablehead.indexOf('Name of processor/refiner/exporter')]?.toLowerCase() || '').includes(input) ||
-                (exp[tablehead.indexOf('Gold Export License Number')]?.toLowerCase() || '').includes(input) ||
-                (exp[tablehead.indexOf('Type of minerals exported')]?.toLowerCase() || '').includes(input)
-            );
-        }
-
-        return filteredData;
-    }, [exports, searchInput, tablehead, access]);
-
     // Handle search input change – reset to first page when query changes
     const handleSearchChange = (e) => {
         setSearchInput(e.currentTarget.value);
         setCurrentPage(1);
     };
-
-    // Slice the filtered list for the current page
-    const paginated = useMemo(() => {
-        const start = (currentPage - 1) * PAGE_SIZE;
-        return filtered.slice(start, start + PAGE_SIZE);
-    }, [filtered, currentPage]);
-
-    const totalPages = Math.ceil(filtered.length / PAGE_SIZE) || 1;
 
     // Show attachment with error handling
     const showAttachment = useCallback((file, field) => {
@@ -333,9 +309,12 @@ const Exports = ({ language, country }) => {
         }
     }, [normalizedCountry, dispatch, navigate, containerStatus]);
 
-    // Only fetch data when country changes, not language
+    useEffect(() => { setCurrentPage(1); }, [normalizedCountry, access]);
+
     useEffect(() => {
-        fetchExports();
+        const controller = new AbortController();
+        const timer = setTimeout(() => fetchExports(controller.signal), 150);
+        return () => { clearTimeout(timer); controller.abort(); };
 
     }, [fetchExports]);
 
@@ -537,6 +516,7 @@ const Exports = ({ language, country }) => {
                                                 {/* {user.type ==='investor' && user.email ==='info@minexx.co' && (
                                                     <th className="sorting" tabIndex={0} aria-controls="example5" rowSpan={1} colSpan={1}>{t('Actions')}</th>
                                                 )} */}
+                                                {access === '3ts' && country !== 'Libya' && isReviewOwner() && <th scope="col">{t('Actions')}</th>}
                                             </tr>
                                         </thead>
                                         {loading ?
@@ -544,11 +524,11 @@ const Exports = ({ language, country }) => {
                                                 <tr><td colSpan={9}><center><Spinner size="md" style={{ margin: 15 }} role="status" variant="primary"><span className="visually-hidden">Loading...</span></Spinner></center></td></tr>
                                             </tbody>
                                             : <tbody>
-                                                {filtered.length === 0 ?
+                                                {exports.length === 0 ?
                                                     <tr role="row" className="odd">
                                                         <td colSpan={9} className="sorting_1 text-center">{t('NoExportRecords')}</td>
                                                     </tr>
-                                                    : paginated.map(_export => (
+                                                    : exports.map(_export => (
                                                         <tr role="row" key={_export.id} className="odd">
                                                             <td className="sorting_1">
                                                                 <div className="custom-control custom-checkbox ">
@@ -557,7 +537,7 @@ const Exports = ({ language, country }) => {
                                                                 </div>
                                                             </td>
                                                             <td><Link to={`/company/${_export?.company?.id}`}>{_export?.company?.name}</Link></td>
-                                                            <td><Link className={_export.exportationID ? "text-primary" : "text-danger"} to={`/exports/${_export?.id}`}>{_export.exportationID ? _export.exportationID : "Exportation ID Missing"}</Link></td>
+                                                            <td><Link className={_export.exportationID ? "text-primary" : "text-danger"} to={`/exports/${'ref~'+encodeURIComponent(_export.id)}`}>{_export.exportationID ? _export.exportationID : "Exportation ID Missing"}</Link></td>
                                                             <td>{new Date(_export.date).toString().substring(0, 16)}</td>
                                                             <td>
                                                                 <span className="badge light badge-warning">
@@ -728,6 +708,9 @@ const Exports = ({ language, country }) => {
                                                                 )}
                                                             </td>
                                                         )} */}
+                                                            {access === '3ts' && country !== 'Libya' && isReviewOwner() && <td>{_export.canReviewExport
+                                                                ? <ExportReview reference={_export.exportationID} t={t} />
+                                                                : <ReviewStatus t={t} status={_export.reviewStatus || 'Approved'} />}</td>}
                                                         </tr>
                                                     ))}
                                             </tbody>
@@ -735,11 +718,11 @@ const Exports = ({ language, country }) => {
                                     </table>
                                 </div>
                                 {/* Pagination controls */}
-                                {filtered.length > PAGE_SIZE && (
+                                {(!loading || currentPage > 1) && (
                                     <div className="d-flex justify-content-between align-items-center mt-3 px-1">
                                         <div className="dataTables_info">
-                                            Showing {(currentPage - 1) * PAGE_SIZE + 1} to{' '}
-                                            {Math.min(currentPage * PAGE_SIZE, filtered.length)} of {filtered.length} entries
+                                            Showing {exports.length ? (currentPage - 1) * PAGE_SIZE + 1 : 0} to{' '}
+                                            {exports.length ? (currentPage - 1) * PAGE_SIZE + exports.length : 0} entries
                                         </div>
                                         <div className="dataTables_paginate paging_simple_numbers">
                                             <button
@@ -749,11 +732,11 @@ const Exports = ({ language, country }) => {
                                             >
                                                 Previous
                                             </button>
-                                            <span className="mx-2">Page {currentPage} / {totalPages}</span>
+                                            <span className="mx-2">Page {currentPage}</span>
                                             <button
-                                                className={`btn btn-sm btn-primary ${currentPage >= totalPages ? 'disabled' : ''}`}
-                                                onClick={() => setCurrentPage(p => Math.min(p + 1, totalPages))}
-                                                disabled={currentPage >= totalPages}
+                                                className={`btn btn-sm btn-primary ${!hasMore || loading ? 'disabled' : ''}`}
+                                                onClick={() => setCurrentPage(p => p + 1)}
+                                                disabled={!hasMore || loading}
                                             >
                                                 Next
                                             </button>

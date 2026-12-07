@@ -1,3 +1,4 @@
+import {isReviewOwner} from '../../../services/reviewAccess';
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import React, { useEffect, useRef, useState } from "react";
 import { icon } from '@fortawesome/fontawesome-svg-core/import.macro'
@@ -7,6 +8,7 @@ import { toast } from "react-toastify";
 import axiosInstance from '../../../services/AxiosInstance';
 import { Modal, Button } from "react-bootstrap";
 import { translations } from '../../pages/Companytranslation';
+import BusyLabel from '../BusyLabel';
 
 // Pre-define icons for the modal
 const checkCircleIcon = icon({ name: 'check-circle' });
@@ -270,7 +272,9 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
 
   const handledisapprove = async (docId) => {
     try {
-      await axiosInstance.delete(`${baseURL_}disapprove/document/${docId}`);
+      const reason = window.prompt('Enter the reason for disapproval (the Trace Agent will see it):')?.trim();
+      if (!reason) { toast.error('A reason is required to disapprove.'); return; }
+      await axiosInstance.delete(`${baseURL_}disapprove/document/${docId}`, { data: { reason } });
       toast.success("Document disapproved successfully");
       if (onDocumentUpdate) onDocumentUpdate(docId, "Disapproved");
       setTimeout(() => { window.location.reload(); }, 1500);
@@ -286,8 +290,20 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
     setShowConfirmModal(true);
   };
 
+  const [actionBusy, setActionBusy] = useState(false);
+  // Keeps the confirmation open with a progress label until the server answers.
   const executeAction = async () => {
-    setShowConfirmModal(false);
+    setActionBusy(true);
+    try {
+      await runConfirmedAction();
+    } finally {
+      setActionBusy(false);
+      setShowConfirmModal(false);
+      setConfirmAction(null);
+    }
+  };
+
+  const runConfirmedAction = async () => {
 
     if (confirmAction.type === 'bulk-approve') {
       try {
@@ -307,8 +323,10 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
       }
     } else if (confirmAction.type === 'bulk-disapprove') {
       try {
+        const reason = window.prompt('Enter the reason for disapproval (the Trace Agent will see it):')?.trim();
+        if (!reason) { toast.error('A reason is required to disapprove.'); return; }
         const disapprovePromises = selectedDocuments.map(docId =>
-          axiosInstance.delete(`${baseURL_}disapprove/document/${docId}`)
+          axiosInstance.delete(`${baseURL_}disapprove/document/${docId}`, { data: { reason } })
         );
         await Promise.all(disapprovePromises);
         toast.success(`${selectedDocuments.length} document(s) disapproved successfully`);
@@ -357,7 +375,7 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
     const isDanger = confirmAction.type.includes('disapprove');
 
     return (
-      <Modal show={showConfirmModal} onHide={() => setShowConfirmModal(false)} centered backdrop="static">
+      <Modal show={showConfirmModal} onHide={() => !actionBusy && setShowConfirmModal(false)} centered backdrop="static">
         <Modal.Header closeButton className={`${isDanger ? 'bg-danger' : 'bg-success'} text-white`}>
           <Modal.Title>
             <FontAwesomeIcon icon={isDanger ? exclamationTriangleIcon : checkCircleIcon} className="me-2" />
@@ -414,13 +432,15 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
           </div>
         </Modal.Body>
         <Modal.Footer>
-          <Button variant="secondary" onClick={() => setShowConfirmModal(false)}>
+          <Button variant="secondary" onClick={() => setShowConfirmModal(false)} disabled={actionBusy}>
             <FontAwesomeIcon icon={timesIcon} className="me-2" />
             Cancel
           </Button>
-          <Button variant={isDanger ? 'danger' : 'success'} onClick={executeAction}>
-            <FontAwesomeIcon icon={checkIcon} className="me-2" />
-            Yes, {isApprove ? 'Approve' : 'Disapprove'}
+          <Button variant={isDanger ? 'danger' : 'success'} onClick={executeAction} disabled={actionBusy}>
+            <BusyLabel busy={actionBusy} busyText={isApprove ? 'Approving…' : 'Disapproving…'}>
+              <FontAwesomeIcon icon={checkIcon} className="me-2" />
+              Yes, {isApprove ? 'Approve' : 'Disapprove'}
+            </BusyLabel>
           </Button>
         </Modal.Footer>
       </Modal>
@@ -463,7 +483,7 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
           >
             <thead>
               <tr role="row">
-                {user.type === "investor" && user.email === 'info@minexx.co' && !allDocumentsApproved && (
+                {isReviewOwner(user) && !allDocumentsApproved && (
                   <th
                     className="sorting_asc"
                     tabIndex="0"
@@ -496,8 +516,8 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
                   {t('Attachment')}
                 </th>
                 <th>{t('Action')}</th>
-                <th>
-                  {user.type === "investor" && user.email === 'info@minexx.co' && !allDocumentsApproved && (
+                {isReviewOwner(user) && <th>
+                  {!allDocumentsApproved && (
                     <div className="d-flex gap-2">
                       <button
                         title="Approve Selected"
@@ -519,7 +539,7 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
                       </button>
                     </div>
                   )}
-                </th>
+                </th>}
               </tr>
             </thead>
 
@@ -533,7 +553,7 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
               ) : (
                 documents.map((doc, i) => (
                   <tr key={`doc${i}`} role="row" className="odd">
-                    {user.type === "investor" && user.email === 'info@minexx.co' && !allDocumentsApproved && (
+                    {isReviewOwner(user) && !allDocumentsApproved && (
                       <td className="sorting_1">
                         <div className="checkbox me-0 align-self-center">
                           <div className="form-check custom-checkbox">
@@ -577,7 +597,7 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
                         {renderDownloadButton(doc)}
 
                         {/* Approve / Disapprove */}
-                        {user.type === "investor" && user.email === 'info@minexx.co' && (
+                        {isReviewOwner(user) && (
                           doc.status !== "Approved" ? (
                             <>
                               <button
@@ -604,7 +624,7 @@ const ComplianceTable = ({ documents, language, user, onDocumentUpdate }) => {
                         )}
                       </div>
                     </td>
-                    <td></td>
+                    {isReviewOwner(user) && <td></td>}
                   </tr>
                 ))
               )}

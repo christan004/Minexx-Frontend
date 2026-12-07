@@ -127,6 +127,10 @@ const SideBar = ({ language, country }) => {
     }
   } 
 
+  if (user?.type !== 'minexx') {
+    menu = menu.filter((item) => item.to !== 'emailconfig');
+  }
+
   useScrollPosition(
     ({ prevPos, currPos }) => {
       const isShow = currPos.y > prevPos.y;

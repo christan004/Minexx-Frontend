@@ -62,6 +62,18 @@ export const translations = {
      NoExportRecords: "No export records to display yet"
   },
   fr: {
+    "Reason for disapproval": "Motif du refus",
+    "Confirm disapproval": "Confirmer le refus",
+    "Saving…": "Enregistrement…",
+    Cancel: "Annuler",
+    Actions: "Actions",
+    Overall: "Statut global",
+    Approve: "Approuver",
+    Disapprove: "Désapprouver",
+    Approved: "Approuvé",
+    Disapproved: "Désapprouvé",
+    "Pending Approval": "En attente d’approbation",
+    "Pending Reapproval": "En attente de nouvelle approbation",
     SearchforExports: "Recherche de l'exportation",
     CompanyName: "Nom de l'entreprise",
     BuyerID: "ID de l'acheteur",
