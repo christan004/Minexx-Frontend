@@ -20,7 +20,7 @@ const getDRCAPIEndpoint = () => {
   }
   
 
-  return 'https://minexx-test-p7n5ing2cq-uc.a.run.app/';
+  return 'https://34-35-17-7.sslip.io/';
 };
 
 // API Endpoints for each country/mode

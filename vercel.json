@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/exports",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/exports",
+      "destination": "https://34-35-17-7.sslip.io/exports",
       "has": [
         {
           "type": "header",
@@ -13,7 +13,7 @@
     },
     {
       "source": "/api/exports/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/exports/:path*",
+      "destination": "https://34-35-17-7.sslip.io/exports/:path*",
       "has": [
         {
           "type": "header",
@@ -24,7 +24,7 @@
     },
     {
       "source": "/api/exportsfield/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/exportsfield/:path*",
+      "destination": "https://34-35-17-7.sslip.io/exportsfield/:path*",
       "has": [
         {
           "type": "header",
@@ -35,7 +35,7 @@
     },
     {
       "source": "/api/exportsfile/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/exportsfile/:path*",
+      "destination": "https://34-35-17-7.sslip.io/exportsfile/:path*",
       "has": [
         {
           "type": "header",
@@ -46,7 +46,7 @@
     },
     {
       "source": "/api/approve/export/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/approve/export/:path*",
+      "destination": "https://34-35-17-7.sslip.io/approve/export/:path*",
       "has": [
         {
           "type": "header",
@@ -57,7 +57,7 @@
     },
     {
       "source": "/api/approve/exportfield/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/approve/exportfield/:path*",
+      "destination": "https://34-35-17-7.sslip.io/approve/exportfield/:path*",
       "has": [
         {
           "type": "header",
@@ -68,7 +68,7 @@
     },
     {
       "source": "/api/disapprove/exportfield/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/disapprove/exportfield/:path*",
+      "destination": "https://34-35-17-7.sslip.io/disapprove/exportfield/:path*",
       "has": [
         {
           "type": "header",
@@ -79,27 +79,27 @@
     },
     {
       "source": "/api/export-review/3ts/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/export-review/3ts/:path*"
+      "destination": "https://34-35-17-7.sslip.io/export-review/3ts/:path*"
     },
     {
       "source": "/api/approval-workflow/3ts/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/approval-workflow/3ts/:path*"
+      "destination": "https://34-35-17-7.sslip.io/approval-workflow/3ts/:path*"
     },
     {
       "source": "/api/documentsnoAuth/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/documentsnoAuth/:path*"
+      "destination": "https://34-35-17-7.sslip.io/documentsnoAuth/:path*"
     },
     {
       "source": "/api/document/file/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/document/file/:path*"
+      "destination": "https://34-35-17-7.sslip.io/document/file/:path*"
     },
     {
       "source": "/api/shareholdersnoAuth/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/shareholdersnoAuth/:path*"
+      "destination": "https://34-35-17-7.sslip.io/shareholdersnoAuth/:path*"
     },
     {
       "source": "/api/ownersnoAuth/:path*",
-      "destination": "https://minexx-test-p7n5ing2cq-uc.a.run.app/ownersnoAuth/:path*"
+      "destination": "https://34-35-17-7.sslip.io/ownersnoAuth/:path*"
     },
     {
       "source": "/api/:path*",
