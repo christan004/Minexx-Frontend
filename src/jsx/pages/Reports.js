@@ -3455,7 +3455,7 @@ const Reports = ({ language, country }) => {
                                                                             className='btn btn-success btn-sm'
                                                                             onClick={() => {
                                                                                 const rows = access === '3ts'
-                                                                                    ? trace.production.map(p => ({ weight: p.weight, location: p.location, rmbRep: p.rmbRep, traceAgent: p.traceAgent, operator: p.operator, bags: p.bags, totalWeight: p.totalWeight, note: p.note }))
+                                                                                    ? trace.production.map(p => ({ concession: p.concession, weight: p.weight, location: p.location, rmbRep: p.rmbRep, traceAgent: p.traceAgent, operator: p.operator, bags: p.bags, totalWeight: p.totalWeight, note: p.note }))
                                                                                     : (trace.production?.production || []).map(row => Array.isArray(row) ? Object.fromEntries(row.map((v, i) => [i, v])) : row);
                                                                                 const keys = rows.length > 0 ? Object.keys(rows[0]) : [];
                                                                                 exportToCSV(rows, keys, 'trace_production');
@@ -3470,6 +3470,9 @@ const Reports = ({ language, country }) => {
                                                                                 <thead>
                                                                                     <tr>
                                                                                         <th></th>
+                                                                                        <th className="text-center text-dark">
+                                                                                            {t("ConcessionName")}
+                                                                                        </th>
                                                                                         <th className="text-center text-dark">
                                                                                             {t("ProductionWeight")}
                                                                                         </th>
@@ -3502,6 +3505,7 @@ const Reports = ({ language, country }) => {
                                                                                     {
                                                                                         trace.production.map((prod, i) => <tr key={`prod${i}`} className={rowHighlight(prod.id)}>
                                                                                             <td>{prod.picture ? <img alt='' className='rounded mt-4' style={{ objectFit: 'cover' }} width={'128px'} height={'128px'} src={`https://lh3.googleusercontent.com/d/${prod.picture}=w2160?authuser=0`} /> : 'No Picture'}</td>
+                                                                                            <td>{prod.concession || '—'}</td>
                                                                                             <td>{prod.weight}</td>
                                                                                             <td>{prod.location}</td>
                                                                                             <td>{prod.rmbRep}</td>
@@ -3516,7 +3520,7 @@ const Reports = ({ language, country }) => {
                                                                                     }
                                                                                     {
                                                                                         trace.production.length === 0 ? <tr>
-                                                                                            <td colSpan={10}>{t('NoProduction')}</td>
+                                                                                            <td colSpan={11}>{t('NoProduction')}</td>
                                                                                         </tr> : <tr></tr>
                                                                                     }
                                                                                 </tbody>
@@ -3745,6 +3749,9 @@ const Reports = ({ language, country }) => {
                                                                                                     {t("Date")}
                                                                                                 </th>
                                                                                                 <th className="text-center text-dark">
+                                                                                                    {t("ConcessionName")}
+                                                                                                </th>
+                                                                                                <th className="text-center text-dark">
                                                                                                     {t("BusinessLocation")}
                                                                                                 </th>
                                                                                                 <th className="text-center text-dark">
@@ -3836,6 +3843,7 @@ const Reports = ({ language, country }) => {
                                                                                                 paginate(trace.processing, procPage, sort).map(proc => <tr key={proc.id} className={rowHighlight(proc.id)}>
                                                                                                     <td>{proc.picture ? <img alt='' className='rounded mt-4' style={{ objectFit: 'cover' }} width={'128px'} height={'128px'} src={`https://lh3.googleusercontent.com/d/${proc.picture}=w2160?authuser=0`} /> : 'No Picture'}</td>
                                                                                                     <td>{proc.date}</td>
+                                                                                                    <td>{proc.concession || '—'}</td>
                                                                                                     <td>{proc.location}</td>
                                                                                                     <td>{proc.rmb}</td>
                                                                                                     <td>{proc.trace}</td>

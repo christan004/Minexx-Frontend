@@ -120,7 +120,7 @@ export default function ApprovalWorkflow() {
             {editing && <SupervisorEditModal show={editing} onHide={() => setEditing(false)} platform={platform} moduleKey={selected.moduleKey} recordId={selected.workflow.record_id} onSaved={afterEdit} />}
             <p>Status: <strong>{selected.workflow.status}</strong></p>
             {selected.workflow.rejection_reason && <div className="alert alert-warning">{selected.workflow.rejection_reason}</div>}
-            <details className="mb-3"><summary>Record details</summary><pre className="mt-2" style={{ whiteSpace: 'pre-wrap', maxHeight: 260, overflow: 'auto' }}>{JSON.stringify(selected.record, null, 2)}</pre></details>
+            <details className="mb-3"><summary>Record details</summary><pre className="mt-2" style={{ whiteSpace: 'pre-wrap', maxHeight: 260, overflow: 'auto' }}>{JSON.stringify(selected.displayRecord || selected.record, null, 2)}</pre></details>
             {mayReviewModule(selected.moduleKey) && selected.permissions.canReview && <>
               <Form.Group className="mb-3"><Form.Label>Rejection reason (required to reject)</Form.Label><Form.Control as="textarea" rows={3} value={reason} onChange={(event) => setReason(event.target.value)} /></Form.Group>
               <div className="d-flex gap-2"><Button disabled={saving} onClick={() => decide('approve')}><BusyLabel busy={deciding === 'approve'} busyText="Approving…">Approve</BusyLabel></Button><Button variant="danger" disabled={saving} onClick={() => decide('reject')}><BusyLabel busy={deciding === 'reject'} busyText="Disapproving…">Disapprove</BusyLabel></Button></div>
