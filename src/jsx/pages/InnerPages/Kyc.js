@@ -268,7 +268,7 @@ const Kyc = ({language, country}) => {
     const isBulk = confirmAction.type.includes('bulk');
     const isApprove = confirmAction.type.includes('approve') && !confirmAction.type.includes('disapprove');
     const isDanger = confirmAction.type.includes('disapprove');
-
+ 
     return (
       <Modal
         show={showConfirmModal}
@@ -369,7 +369,7 @@ const Kyc = ({language, country}) => {
 
       // Fetch company info
       const companyResponse = await fetch(
-        `https://minexxapi-drc-p7n5ing2cq-uc.a.run.app/companies/country/${id}?country=${encodeURIComponent(normalizedCountry)}`,
+        `${baseURL_}companies/country/${id}?country=${encodeURIComponent(normalizedCountry)}`,
         {
           method: 'GET',
           headers: {
