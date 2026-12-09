@@ -28,8 +28,8 @@ const errorText = (error, fallback) => error?.response?.data?.message || tr(fall
 const statusClass = (status) => String(status || '').toLowerCase().replace(/\s+/g, '-');
 const shown = (value) => (value === null || value === undefined || value === '' || typeof value === 'object' ? null : String(value));
 
-const Card = ({ title, subtitle, children, className = '' }) => <section className={`card aw-card ${className}`}>
-  {title && <div className="card-header aw-card-header"><div><h4 className="card-title mb-0">{title}</h4>{subtitle && <p className="aw-muted mb-0 mt-1">{subtitle}</p>}</div></div>}
+const Card = ({ title, subtitle, icon, children, className = '' }) => <section className={`card aw-card ${className}`}>
+  {title && <div className="card-header aw-card-header"><div className="aw-head">{icon && <span className="aw-chip"><Icon path={icon} size={16} /></span>}<div><h4 className="card-title">{title}</h4>{subtitle && <p className="aw-muted mb-0 mt-1">{subtitle}</p>}</div></div></div>}
   {children}
 </section>;
 
@@ -37,9 +37,12 @@ const Icon = ({ path, size = 18 }) => <svg aria-hidden="true" width={size} heigh
 const CHECK = 'M5 12l5 5L20 7';
 const CROSS = 'M6 6l12 12M18 6L6 18';
 const PENCIL = 'M4 20h4L19 9l-4-4L4 16v4z';
+const FILTER = 'M4 5h16l-6 8v5l-4 2v-7z';
+const GRID = 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z';
+const LIST = 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01';
 
 const UndoToast = ({ text, onUndo }) => <div className="d-flex align-items-center justify-content-between gap-3">
-  <span>{text}</span><button type="button" className="btn btn-sm light btn-primary" onClick={onUndo}>{tr('Undo')}</button>
+  <span>{text}</span><button type="button" className="btn btn-sm btn-primary" onClick={onUndo}>{tr('Undo')}</button>
 </div>;
 
 export default function ApprovalWorkflow({ country = localStorage.getItem('_country') || 'DRC' }) {
@@ -280,7 +283,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
     <div className="aw-viewbar" role="tablist" aria-label={tr('Approvals')}>
       <button type="button" role="tab" aria-selected={view === 'review'} className={view === 'review' ? 'active' : ''} onClick={() => setView('review')}>{tr('To review')} <span>{listed.length}</span></button>
       <button type="button" role="tab" aria-selected={view === 'mine'} className={view === 'mine' ? 'active' : ''} onClick={() => { setView('mine'); closePanel(); }}>{tr('My submissions')} <span>{mine.length}</span></button>
-      <Button size="sm" variant="" className="light btn-primary ms-auto" onClick={load} disabled={loading}><BusyLabel busy={loading} busyText={tr('Refreshing…')}>{tr('Refresh')}</BusyLabel></Button>
+      <Button size="sm" variant="" className="aw-btn aw-btn-outline ms-auto" onClick={load} disabled={loading}><BusyLabel busy={loading} busyText={tr('Refreshing…')}>{tr('Refresh')}</BusyLabel></Button>
     </div>
 
     {view === 'review' && <>
@@ -291,7 +294,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
         </div>)}
       </div>
 
-      <Card title={tr('Choose what to review')}>
+      <Card icon={FILTER} title={tr('Choose what to review')}>
         <div className="card-body aw-filter">
           <Form.Group className="aw-filter-company">
             <Form.Label htmlFor="aw-company">{tr('Company')}</Form.Label>
@@ -300,10 +303,10 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
               {companies.map((c) => <option key={c.id} value={c.id}>{tr('{name} ({n} pending)', { name: c.name, n: count(c.id) })}</option>)}
             </Form.Select>
           </Form.Group>
-          {company && <Button variant="" className="light btn-primary aw-tall" onClick={() => chooseCompany('')}>{tr('Back to overview')}</Button>}
+          {company && <Button variant="" className="aw-btn aw-btn-outline aw-tall" onClick={() => chooseCompany('')}>{tr('Back to overview')}</Button>}
           <p className="aw-muted mb-0 aw-filter-note">{tr('Companies and modules come from Email Configuration. Only records waiting for a decision are listed; module pages keep their own Approve, Disapprove and Edit buttons.')}</p>
         </div>
-        {companiesFailed && !loading && <div className="aw-note d-flex align-items-center justify-content-between gap-3">{tr('Could not load the companies from Email Configuration.')}<Button size="sm" variant="" className="light btn-primary" onClick={load}>{tr('Try again')}</Button></div>}
+        {companiesFailed && !loading && <div className="aw-note d-flex align-items-center justify-content-between gap-3">{tr('Could not load the companies from Email Configuration.')}<Button size="sm" variant="" className="aw-btn aw-btn-outline" onClick={load}>{tr('Try again')}</Button></div>}
         {outOfScope > 0 && <div className="aw-note">{outOfScope === 1
           ? tr('1 pending record belongs to a company or module not set up in Email Configuration, so it is not listed here.')
           : tr('{n} pending records belong to a company or module not set up in Email Configuration, so they are not listed here.', { n: outOfScope })}</div>}
@@ -311,7 +314,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
 
       {loading && <div className="text-center py-5"><Spinner animation="border" /></div>}
 
-      {!loading && !company && !companiesFailed && <Card title={tr('Pending by company and module')} subtitle={tr('Click a number to open that list. An empty cell means the module is not assigned to that company.')}>
+      {!loading && !company && !companiesFailed && <Card icon={GRID} title={tr('Pending by company and module')} subtitle={tr('Click a number to open that list. An empty cell means the module is not assigned to that company.')}>
         {!companies.length
           ? <div className="aw-empty"><strong>{tr('No companies to show')}</strong><p className="aw-muted mb-0">{tr('No company has a module in Email Configuration yet.')}</p></div>
           : <div className="table-responsive"><table className="table aw-table mb-0">
@@ -329,13 +332,13 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
       </Card>}
 
       {!loading && company && <div className="aw-split">
-        <Card className="aw-main" title={tr('{company} · pending records', { company: company.name })}>
+        <Card className="aw-main" icon={LIST} title={tr('{company} · pending records', { company: company.name })}>
           <div className="aw-tabs" role="tablist" aria-label={tr('Module')}>
             {tabs.map((t) => { const n = count(company.id, t.key); return <button key={t.key} type="button" role="tab" aria-selected={moduleKey === t.key} className={`${moduleKey === t.key ? 'active' : ''} ${n ? '' : 'empty'}`} onClick={() => chooseModule(t.key)}>{t.label} <span>{n}</span></button>; })}
           </div>
           <div className="aw-toolbar">
             <Form.Check id="aw-all" type="checkbox" label={tr('Select all')} checked={allChecked} disabled={!pickable.length} onChange={() => setChecked(allChecked ? {} : Object.fromEntries(pickable.map((row) => [keyOf(row), true])))} />
-            <Button variant="success" size="sm" disabled={!checkedRows.length} onClick={() => setBulkOpen(true)}>{tr('Approve selected ({n})', { n: checkedRows.length })}</Button>
+            <Button variant="" className="aw-btn aw-btn-success" size="sm" disabled={!checkedRows.length} onClick={() => setBulkOpen(true)}>{tr('Approve selected ({n})', { n: checkedRows.length })}</Button>
             <Form.Control type="search" aria-label={tr('Search records')} placeholder={tr('Search reference, module or submitter')} value={search} onChange={(e) => setSearch(e.target.value)} className="aw-search" />
             <span className="aw-muted">{tr('Oldest first')}</span>
           </div>
@@ -354,11 +357,11 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
                   <td><span className={`aw-wait ${waitTone(days)}`}>{waitLabel(days)}</span></td>
                   <td>{whyPending(row)}</td>
                   <td className="text-nowrap">{isExport(row)
-                    ? <Button size="sm" variant="" className="light btn-primary" onClick={() => openRow(row)}>{tr('Open export review')}</Button>
+                    ? <Button size="sm" variant="" className="aw-btn aw-btn-outline" onClick={() => openRow(row)}>{tr('Open export review')}</Button>
                     : <div className="aw-actions">
-                      {reviewable && <button type="button" className="btn light btn-success aw-icon" title={tr('Approve')} aria-label={tr('Approve {ref}', { ref })} onClick={() => approve(row)}><Icon path={CHECK} /></button>}
-                      {reviewable && <button type="button" className="btn light btn-danger aw-icon" title={tr('Disapprove')} aria-label={tr('Disapprove {ref}', { ref })} onClick={() => { setRejecting(row); setReason(''); }}><Icon path={CROSS} /></button>}
-                      <button type="button" className="btn light btn-primary aw-icon" title={tr('Edit')} aria-label={tr('Edit {ref}', { ref })} onClick={() => setEditing(row)}><Icon path={PENCIL} size={17} /></button>
+                      {reviewable && <button type="button" className="aw-icon aw-icon-success" title={tr('Approve')} aria-label={tr('Approve {ref}', { ref })} onClick={() => approve(row)}><Icon path={CHECK} /></button>}
+                      {reviewable && <button type="button" className="aw-icon aw-icon-danger" title={tr('Disapprove')} aria-label={tr('Disapprove {ref}', { ref })} onClick={() => { setRejecting(row); setReason(''); }}><Icon path={CROSS} /></button>}
+                      <button type="button" className="aw-icon aw-icon-edit" title={tr('Edit')} aria-label={tr('Edit {ref}', { ref })} onClick={() => setEditing(row)}><Icon path={PENCIL} size={17} /></button>
                     </div>}</td>
                 </tr>;
               })}</tbody>
@@ -372,7 +375,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
     </>}
 
     {view === 'mine' && <div className="aw-split">
-      <Card className="aw-main" title={tr('My submissions')} subtitle={tr('Records you submitted, or that you correct as Trace Agent.')}>
+      <Card className="aw-main" icon={LIST} title={tr('My submissions')} subtitle={tr('Records you submitted, or that you correct as Trace Agent.')}>
         {!mine.length ? <div className="aw-empty"><strong>{tr('No submissions found')}</strong></div>
           : <div className="table-responsive"><table className="table aw-table mb-0">
             <thead><tr><th>{tr('Reference')}</th><th>{tr('Module')}</th><th>{tr('Company')}</th><th>{tr('Status')}</th><th>{tr('Submitted on')}</th></tr></thead>
@@ -388,12 +391,12 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
       {selected && <ReviewPanel platform={platform} row={selected} detail={detail} form={form} loading={detailLoading} companyName={selected.company_name} canDecide={false} canEdit={false} onClose={closePanel}>
         {detail?.permissions?.canResubmit && <div className="mt-3">
           <Form.Group className="mb-3"><Form.Label>{tr('Corrected record fields (JSON)')}</Form.Label><Form.Control as="textarea" rows={8} value={changes} onChange={(e) => setChanges(e.target.value)} /></Form.Group>
-          <Button variant="primary" disabled={busy === 'resubmit'} onClick={resubmit}><BusyLabel busy={busy === 'resubmit'} busyText={tr('Submitting…')}>{tr('Resubmit for approval')}</BusyLabel></Button>
+          <Button variant="" className="aw-btn aw-btn-primary" disabled={busy === 'resubmit'} onClick={resubmit}><BusyLabel busy={busy === 'resubmit'} busyText={tr('Submitting…')}>{tr('Resubmit for approval')}</BusyLabel></Button>
         </div>}
       </ReviewPanel>}
     </div>}
 
-    <Modal show={!!rejecting} onHide={() => busy !== 'reject' && setRejecting(null)} centered>
+    <Modal show={!!rejecting} onHide={() => busy !== 'reject' && setRejecting(null)} centered contentClassName="aw-modal">
       <Modal.Header closeButton><Modal.Title as="h5">{tr('Disapprove {ref}?', { ref: rejecting?.record_id })}</Modal.Title></Modal.Header>
       <Modal.Body>
         <p>{tr('The reason goes to the Trace Agent in the Not Approved email, with the steps to correct and resubmit.')}</p>
@@ -401,29 +404,29 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
         <Form.Group><Form.Label htmlFor="aw-reason">{tr('Reason (required)')}</Form.Label><Form.Control id="aw-reason" as="textarea" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} /></Form.Group>
       </Modal.Body>
       <Modal.Footer>
-        <Button variant="" className="light btn-dark" disabled={busy === 'reject'} onClick={() => setRejecting(null)}>{tr('Cancel')}</Button>
-        <Button variant="danger" disabled={!reason.trim() || busy === 'reject'} onClick={reject}><BusyLabel busy={busy === 'reject'} busyText={tr('Disapproving…')}>{tr('Disapprove and notify')}</BusyLabel></Button>
+        <Button variant="" className="aw-btn aw-btn-ghost" disabled={busy === 'reject'} onClick={() => setRejecting(null)}>{tr('Cancel')}</Button>
+        <Button variant="" className="aw-btn aw-btn-danger" disabled={!reason.trim() || busy === 'reject'} onClick={reject}><BusyLabel busy={busy === 'reject'} busyText={tr('Disapproving…')}>{tr('Disapprove and notify')}</BusyLabel></Button>
       </Modal.Footer>
     </Modal>
 
-    <Modal show={bulkOpen} onHide={() => busy !== 'bulk' && setBulkOpen(false)} centered>
+    <Modal show={bulkOpen} onHide={() => busy !== 'bulk' && setBulkOpen(false)} centered contentClassName="aw-modal">
       <Modal.Header closeButton><Modal.Title as="h5">{tr('Approve {n} records?', { n: checkedRows.length })}</Modal.Title></Modal.Header>
       <Modal.Body>
         <p className="fw-semibold">{checkedRows.map((row) => row.record_id).join(', ')}</p>
         <p className="mb-0">{tr('Each Trace Agent gets one summary email for these records, not one email per record.')}</p>
       </Modal.Body>
       <Modal.Footer>
-        <Button variant="" className="light btn-dark" disabled={busy === 'bulk'} onClick={() => setBulkOpen(false)}>{tr('Cancel')}</Button>
-        <Button variant="success" disabled={busy === 'bulk'} onClick={approveSelected}><BusyLabel busy={busy === 'bulk'} busyText={tr('Approving…')}>{tr('Approve all')}</BusyLabel></Button>
+        <Button variant="" className="aw-btn aw-btn-ghost" disabled={busy === 'bulk'} onClick={() => setBulkOpen(false)}>{tr('Cancel')}</Button>
+        <Button variant="" className="aw-btn aw-btn-success" disabled={busy === 'bulk'} onClick={approveSelected}><BusyLabel busy={busy === 'bulk'} busyText={tr('Approving…')}>{tr('Approve all')}</BusyLabel></Button>
       </Modal.Footer>
     </Modal>
 
-    <Modal show={!!approveAfterEdit} onHide={() => setApproveAfterEdit(null)} centered>
+    <Modal show={!!approveAfterEdit} onHide={() => setApproveAfterEdit(null)} centered contentClassName="aw-modal">
       <Modal.Header closeButton><Modal.Title as="h5">{tr('Saved {ref}', { ref: approveAfterEdit?.record_id })}</Modal.Title></Modal.Header>
       <Modal.Body>{tr('Your changes are saved and the record is pending again. Approve it now?')}</Modal.Body>
       <Modal.Footer>
-        <Button variant="" className="light btn-primary" onClick={() => setApproveAfterEdit(null)}>{tr('Keep pending')}</Button>
-        <Button variant="success" onClick={() => { const row = approveAfterEdit; setApproveAfterEdit(null); approve(row); }}>{tr('Approve now')}</Button>
+        <Button variant="" className="aw-btn aw-btn-outline" onClick={() => setApproveAfterEdit(null)}>{tr('Keep pending')}</Button>
+        <Button variant="" className="aw-btn aw-btn-success" onClick={() => { const row = approveAfterEdit; setApproveAfterEdit(null); approve(row); }}>{tr('Approve now')}</Button>
       </Modal.Footer>
     </Modal>
 
@@ -454,8 +457,8 @@ function ReviewPanel({ platform, row, detail, form, loading, companyName, canDec
   const files = form?.files || [];
   return <aside className="card aw-card aw-panel" aria-label={tr('Record review')}>
     <div className="card-header aw-card-header">
-      <div><div className="aw-muted">{row.moduleLabel || row.module}{companyName ? ` · ${companyName}` : ''}</div><h4 className="card-title mb-0 mt-1">{row.record_id}</h4></div>
-      <button type="button" className="btn light btn-dark aw-icon" aria-label={tr('Close review panel')} onClick={onClose}><Icon path={CROSS} size={16} /></button>
+      <div><div className="aw-muted">{row.moduleLabel || row.module}{companyName ? ` · ${companyName}` : ''}</div><h4 className="card-title mt-1">{row.record_id}</h4></div>
+      <button type="button" className="aw-icon" aria-label={tr('Close review panel')} onClick={onClose}><Icon path={CROSS} size={16} /></button>
     </div>
     <div className="card-body">
       {loading && <div className="text-center py-4"><Spinner animation="border" size="sm" /></div>}
@@ -475,9 +478,9 @@ function ReviewPanel({ platform, row, detail, form, loading, companyName, canDec
           </li>)}</ol>
         </div>}
         {(canDecide || canEdit) && <div className="aw-panel-actions">
-          {canDecide && <Button variant="success" onClick={onApprove}>{tr('Approve')}</Button>}
-          {canDecide && <Button variant="danger" onClick={onReject}>{tr('Disapprove')}</Button>}
-          {canEdit && <Button variant="" className="light btn-primary" onClick={onEdit}>{tr('Edit')}</Button>}
+          {canDecide && <Button variant="" className="aw-btn aw-btn-success" onClick={onApprove}>{tr('Approve')}</Button>}
+          {canDecide && <Button variant="" className="aw-btn aw-btn-danger" onClick={onReject}>{tr('Disapprove')}</Button>}
+          {canEdit && <Button variant="" className="aw-btn aw-btn-outline" onClick={onEdit}>{tr('Edit')}</Button>}
         </div>}
         {canDecide && <p className="aw-muted small mt-2 mb-0">{tr('After a decision the next pending record opens.')}</p>}
         {children}
