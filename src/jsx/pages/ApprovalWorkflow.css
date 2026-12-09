@@ -91,7 +91,8 @@
 
 /* Tables */
 .aw-page .aw-table { --bs-table-bg: transparent; --bs-table-color: var(--aw-text); color: var(--aw-text); margin: 0; }
-.aw-page .aw-table thead th { background: transparent !important; color: var(--aw-muted) !important; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; border-bottom: 1px solid var(--aw-border) !important; white-space: nowrap; padding: 0.85rem 0.75rem; }
+.aw-page .aw-table thead th { background: transparent !important; color: #fff !important; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; border-bottom: 0 !important; white-space: nowrap; padding: 0.85rem 0.75rem; }
+.aw-page .aw-table thead tr { background: var(--primary, #32a9e1) !important; }
 .aw-page .aw-table td { background: transparent !important; vertical-align: middle; border-color: var(--aw-border) !important; padding: 0.75rem; color: var(--aw-text) !important; }
 .aw-page .aw-table th:first-child, .aw-page .aw-table td:first-child { padding-left: 1.25rem; }
 .aw-page .aw-table tr.aw-selected td { background: var(--aw-accent-soft) !important; }
