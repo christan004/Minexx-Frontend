@@ -11,7 +11,8 @@ const fromInput = (field, value) => field.input === 'datetime' && value ? `${val
 const fileName = (path) => String(path || '').split('/').pop();
 
 // Loads a stored AppSheet file through the API (the request carries the user's session).
-function useStoredFile(platform, moduleKey, recordId, field, enabled) {
+// Also used by the Approvals review panel to show a record's photos and documents.
+export function useStoredFile(platform, moduleKey, recordId, field, enabled) {
   const [state, setState] = useState({ url: null, error: null, loading: false });
   useEffect(() => {
     if (!enabled) return undefined;

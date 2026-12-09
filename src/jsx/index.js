@@ -259,7 +259,7 @@ const Markup = (props) => {
 	  { url: 'assessment/:assessmentId', component: <Assessment key={language} language={language} country={country}/> },
 	  { url: 'assessment-document-signing/:assessmentId', component: <AssessmentDocumentSigning key={language} language={language}/> },
 	  { url: 'emailconfig', component: <EmailConfiguration key={country + language} country={country}/> },
-	  { url: 'approval-workflow', component: <ApprovalWorkflow key={language}/> },
+	  { url: 'approval-workflow', component: <ApprovalWorkflow key={country + language} country={country}/> },
 	  { url: 'assessments', component: <Assessments/> },
 	  { url: 'villages', component: <Villages/> },
 	  { url: 'miners', component: <Miners/> },

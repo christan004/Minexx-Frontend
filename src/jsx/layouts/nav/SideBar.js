@@ -7,6 +7,8 @@ import {Collapse} from 'react-bootstrap';
 import { Link } from "react-router-dom";
 
 import {RootMenu, RegulatorMenu, IMenu, BMenu, B_RWMenu,B_drMenu, TogoMenu} from './Menu';
+import { isSupervisor } from "../../../services/reviewAccess";
+import { APPROVALS_CHANGED, loadPendingCount } from "../../../services/approvalInbox";
 import {useScrollPosition} from "@n8tb1t/use-scroll-position";
 import { ThemeContext } from "../../../context/ThemeContext";
 
@@ -61,6 +63,7 @@ const menuTranslations = {
     "Trade Time Report": "Rapport de temps d'échange",
     "Kyc Summary": "Résumé KYC",
     "Shipped Report": "Rapport d'expédition",
+    Approvals: "Approbations",
   }
 };
 
@@ -85,6 +88,7 @@ const SideBar = ({ language, country }) => {
 
   const [state, setState] = useReducer(reducer, initialState);	
   const [hideOnScroll, setHideOnScroll] = useState(true);
+  const [approvalCount, setApprovalCount] = useState(0);
 
   let menu = [];
   const user = JSON.parse(localStorage.getItem(`_authUsr`));
@@ -130,6 +134,23 @@ const SideBar = ({ language, country }) => {
   if (user?.type !== 'minexx') {
     menu = menu.filter((item) => item.to !== 'emailconfig');
   }
+
+  // Approvals: only users with the supervisor role, with the number of records waiting as a badge.
+  const supervisorUser = isSupervisor(user);
+  if (!supervisorUser) {
+    menu = menu.filter((item) => item.to !== 'approval-workflow');
+  } else if (approvalCount > 0) {
+    menu = menu.map((item) => (item.to === 'approval-workflow' ? { ...item, update: String(approvalCount) } : item));
+  }
+
+  useEffect(() => {
+    if (!supervisorUser) return undefined;
+    let active = true;
+    const refresh = () => loadPendingCount(country).then((n) => { if (active) setApprovalCount(n); }).catch(() => {});
+    refresh();
+    window.addEventListener(APPROVALS_CHANGED, refresh);
+    return () => { active = false; window.removeEventListener(APPROVALS_CHANGED, refresh); };
+  }, [supervisorUser, country]);
 
   useScrollPosition(
     ({ prevPos, currPos }) => {
