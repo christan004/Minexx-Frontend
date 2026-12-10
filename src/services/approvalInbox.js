@@ -28,13 +28,35 @@ export function inCatalog(pending, companies) {
   return pending.filter((row) => byId.get(String(row.company_id || ''))?.modules.some((m) => m.key === row.module));
 }
 
-export const loadCompanies = (country, dashboard) =>
-  api.get('approval-workflow/companies', { params: { country, dashboard } }).then(({ data }) => companiesFromCatalog(data));
+// The page and the menu badge ask for the same data at the same time: one request serves both.
+// keepMs keeps a successful answer for that long; failures are never kept.
+const shared = new Map();
+function once(key, request, keepMs = 0) {
+  const hit = shared.get(key);
+  if (hit && (!hit.done || hit.expires > Date.now())) return hit.promise;
+  const entry = { done: false, expires: 0 };
+  entry.promise = request().then((value) => {
+    entry.done = true;
+    entry.expires = Date.now() + keepMs;
+    if (!keepMs && shared.get(key) === entry) shared.delete(key);
+    return value;
+  }, (error) => {
+    if (shared.get(key) === entry) shared.delete(key);
+    throw error;
+  });
+  shared.set(key, entry);
+  return entry.promise;
+}
+export const clearSharedRequests = () => shared.clear();
+
+export const loadCompanies = (country, dashboard) => once(`companies|${country}|${dashboard}`, () =>
+  api.get('approval-workflow/companies', { params: { country, dashboard } }).then(({ data }) => companiesFromCatalog(data)), 60 * 1000);
 
 export const PAGE_SIZE = 5;
 
 // Pending counts per company and module ({module, company_id, pending, overdue}), without the records.
-export const loadSummary = (platform) => api.get(`approval-workflow/${platform}/pending/summary`).then(({ data }) => data.groups || []);
+export const loadSummary = (platform) => once(`summary|${platform}`, () =>
+  api.get(`approval-workflow/${platform}/pending/summary`).then(({ data }) => data.groups || []));
 
 // One page of pending records for one company and module, oldest first.
 export const loadPendingPage = (platform, { company, module, page = 1, search = '' }) =>

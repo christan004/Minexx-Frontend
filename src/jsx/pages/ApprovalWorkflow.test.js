@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { ToastContainer } from 'react-toastify';
 import ApprovalWorkflow, { UNDO_MS, platformFor } from './ApprovalWorkflow';
 import api from '../../services/ApprovalApi';
+import { clearSharedRequests } from '../../services/approvalInbox';
 
 jest.mock('../../services/ApprovalApi', () => ({ get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn() }));
 jest.mock('../components/SupervisorEdit', () => ({ SupervisorEditModal: () => null, useStoredFile: () => ({ url: null, loading: false, error: null }) }));
@@ -73,6 +74,7 @@ const chooseCompany = async (id, firstRef) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  clearSharedRequests();
   pending = basePending.map((r) => ({ ...r }));
   api.patch.mockImplementation(async (path, body) => {
     const [, , module, recordId] = path.split('/');
