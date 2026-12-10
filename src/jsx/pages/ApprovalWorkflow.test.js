@@ -15,12 +15,14 @@ const companies = [
   { id: 'c1', name: 'COMICVDE', modules: [purchase, miner] },
   { id: 'c2', name: 'BASEMIN', modules: [production] },
   { id: 'c3', name: 'NO MODULES SARL', modules: [] },
+  { id: 'c4', name: 'EXPORTER SARL', modules: [{ key: 'export', label: 'Export' }] },
 ];
 const at = new Date(Date.now() - 2 * 86400000).toISOString();
 const basePending = [
   { module: 'purchase', moduleLabel: 'Purchases', record_id: 'P-1', company_id: 'c1', company_name: 'COMICVDE', submitted_at: at, submitted_by_name: 'Agent One' },
   { module: 'miner', moduleLabel: 'Miners', record_id: 'M-1', company_id: 'c1', company_name: 'COMICVDE', submitted_at: at, submission_cycle: 2 },
   { module: 'production', moduleLabel: 'Production', record_id: 'PR-1', company_id: 'c2', company_name: 'BASEMIN', submitted_at: at },
+  { module: 'export', moduleLabel: 'Export', record_id: 'E-1', company_id: 'c4', company_name: 'EXPORTER SARL', submitted_at: at },
   // Not shown: a company missing from Email Configuration, and a module not assigned to COMICVDE.
   { module: 'purchase', moduleLabel: 'Purchases', record_id: 'P-9', company_id: 'c9', company_name: 'UNLISTED', submitted_at: at },
   { module: 'production', moduleLabel: 'Production', record_id: 'PR-9', company_id: 'c1', company_name: 'COMICVDE', submitted_at: at },
@@ -29,6 +31,16 @@ const approval = {
   moduleKey: 'purchase', workflow: { status: 'Pending Approval' }, history: [], permissions: { canReview: true, canSupervisorEdit: true },
   record: { ID: 'P-1', 'Mine/Concession Name': 'MRM-17', Weight: '320', Internal: 'hidden' },
   displayRecord: { ID: 'P-1', 'Mine/Concession Name': 'Rubaya Concession', Weight: '320', Internal: 'hidden' },
+};
+const exportReview = {
+  overall: 'Pending Approval', canReview: true, history: [],
+  items: [
+    { key: 'data', label: 'Export data', status: 'Pending Approval', required: false, version: 'v-data:1' },
+    { key: 'tagList', label: 'Tag list', status: 'Approved', required: true, version: 'v-tag:1' },
+    { key: 'c2', label: 'C2 Form', status: 'Pending Approval', required: false, version: 'v-c2:1' },
+    { key: 'telex', label: 'Telex', status: 'Not Uploaded', required: true, version: 'v-telex:1' },
+    { key: 'note', label: 'Note', status: 'Not Uploaded', required: false, version: 'v-note:1' },
+  ],
 };
 const editForm = { fields: [{ name: 'Mine/Concession Name', value: 'MRM-17' }, { name: 'Weight', value: '320' }], files: [{ name: 'Picture', kind: 'image', value: '', stored: false }] };
 
@@ -55,6 +67,7 @@ const pendingPageCalls = () => api.get.mock.calls.filter(([path]) => path.endsWi
 
 const mockApi = ({ companiesFail = false } = {}) => api.get.mockImplementation(async (path, options = {}) => {
   if (path === 'approval-workflow/companies') return companiesFail ? Promise.reject(new Error('down')) : { data: { platform: '3ts', companies } };
+  if (path.startsWith('export-review/')) return { data: exportReview };
   if (path.endsWith('/pending/summary')) return { data: { groups: summary() } };
   if (path.endsWith('/pending')) return { data: pageOf(options.params) };
   if (path.endsWith('/mine')) return { data: { submissions: [] } };
@@ -99,7 +112,7 @@ test('lists only Email Configuration companies, and the tabs follow the selected
   expect(api.get).toHaveBeenCalledWith('approval-workflow/companies', { params: { country: 'DRC', dashboard: '3ts' } });
 
   const select = screen.getByLabelText('Company');
-  expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All companies (overview)', 'COMICVDE (2 pending)', 'BASEMIN (1 pending)']);
+  expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All companies (overview)', 'COMICVDE (2 pending)', 'BASEMIN (1 pending)', 'EXPORTER SARL (1 pending)']);
   expect(screen.getByText(/2 pending records belong to a company or module not set up in Email Configuration/)).toBeTruthy();
 
   // The overview loads only the counts; no records yet.
@@ -236,4 +249,34 @@ test('my submissions load only when that tab is opened', async () => {
   fireEvent.click(screen.getByRole('tab', { name: /My submissions/ }));
   expect(await screen.findByText('No submissions found')).toBeTruthy();
   expect(api.get).toHaveBeenCalledWith('approval-workflow/3ts/mine');
+});
+
+test('an export is reviewed item by item on the Approvals page', async () => {
+  mockApi();
+  api.patch.mockImplementation(async (path, body) => ({ data: {
+    ...exportReview, overall: 'Pending Approval',
+    items: exportReview.items.map((item) => (item.key === body.item ? { ...item, status: 'Approved' } : item)),
+  } }));
+  await renderPage();
+  await chooseCompany('c4', 'E-1');
+  fireEvent.click(screen.getByRole('button', { name: 'Review export' }));
+
+  const view = await screen.findByRole('region', { name: 'Export review' });
+  await within(view).findByText('1 of 4 items approved');
+  expect(within(view).getByText('Required documents not uploaded: Telex')).toBeTruthy();
+  expect(within(view).getByText('Rubaya Concession')).toBeTruthy();
+  expect(within(view).getByText('1 optional documents not uploaded')).toBeTruthy();
+
+  const approveButtons = within(view).getAllByRole('button', { name: /Approve/ });
+  expect(approveButtons).toHaveLength(2);
+  await act(async () => { fireEvent.click(approveButtons[1]); });
+  expect(api.patch).toHaveBeenCalledWith('export-review/3ts/E-1', { item: 'c2', version: 'v-c2:1', decision: 'approve', reason: '' });
+  expect(await within(view).findByText('2 of 4 items approved')).toBeTruthy();
+
+  fireEvent.click(within(view).getByRole('button', { name: /Disapprove/ }));
+  const confirm = within(view).getByRole('button', { name: 'Disapprove and notify' });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(within(view).getByRole('button', { name: 'Back to the list' }));
+  expect(screen.queryByRole('region', { name: 'Export review' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'E-1' })).toBeTruthy();
 });

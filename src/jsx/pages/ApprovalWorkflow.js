@@ -8,6 +8,7 @@ import { showDecisionResult } from './SubmissionDecision';
 import BusyLabel from '../components/BusyLabel';
 import { SupervisorEditModal, useStoredFile } from '../components/SupervisorEdit';
 import { tr } from './ApprovalTranslation';
+import ExportApproval from './ExportApproval';
 import './ApprovalWorkflow.css';
 
 // Approvals inbox for supervisors: approve, disapprove or edit pending records in one place.
@@ -219,7 +220,8 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
 
   // The panel shows the same fields as the module's table and edit form, with the record's photos and documents.
   const openRow = async (row) => {
-    if (isExport(row)) { window.location.assign('/exports/ref~' + encodeURIComponent(row.record_id)); return; }
+    // Exports are reviewed item by item in their own view on this page.
+    if (isExport(row)) { setSelected(row); setDetail(null); setForm(null); setDetailLoading(false); return; }
     const path = `approval-workflow/${platform}/${row.module}/${encodeURIComponent(row.record_id)}`;
     setSelected(row); setDetail(null); setForm(null); setDetailLoading(true);
     try {
@@ -389,7 +391,10 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
           </table></div>}
       </Card>}
 
-      {!loading && company && <div className="aw-split">
+      {!loading && company && selected && isExport(selected) && <ExportApproval platform={platform} row={selected} companyName={company.name}
+        onClose={closePanel} onSettled={(row) => settle([row])} />}
+
+      {!loading && company && !(selected && isExport(selected)) && <div className="aw-split">
         <Card className="aw-main" icon={LIST} title={tr('{company} · pending records', { company: company.name })}>
           <div className="aw-tabs" role="tablist" aria-label={tr('Module')}>
             {tabs.map((t) => { const n = count(company.id, t.key); return <button key={t.key} type="button" role="tab" aria-selected={moduleKey === t.key} className={`${moduleKey === t.key ? 'active' : ''} ${n ? '' : 'empty'}`} onClick={() => chooseModule(t.key)}>{t.label} <span>{n}</span></button>; })}
@@ -417,7 +422,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
                   <td><span className={`aw-wait ${waitTone(days)}`}>{waitLabel(days)}</span></td>
                   <td>{whyPending(row)}</td>
                   <td className="text-nowrap">{isExport(row)
-                    ? <Button size="sm" variant="" className="aw-btn aw-btn-outline" onClick={() => openRow(row)}>{tr('Open export review')}</Button>
+                    ? <Button size="sm" variant="" className="aw-btn aw-btn-outline" onClick={() => openRow(row)}>{tr('Review export')}</Button>
                     : <div className="aw-actions">
                       {reviewable && <button type="button" className="aw-icon aw-icon-success" title={tr('Approve')} aria-label={tr('Approve {ref}', { ref })} onClick={() => approve(row)}><Icon path={CHECK} /></button>}
                       {reviewable && <button type="button" className="aw-icon aw-icon-danger" title={tr('Disapprove')} aria-label={tr('Disapprove {ref}', { ref })} onClick={() => { setRejecting(row); setReason(''); }}><Icon path={CROSS} /></button>}
@@ -442,7 +447,9 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
       </div>}
     </>}
 
-    {view === 'mine' && <div className="aw-split">
+    {view === 'mine' && selected && isExport(selected) && <ExportApproval platform={platform} row={selected} companyName={selected.company_name} onClose={closePanel} />}
+
+    {view === 'mine' && !(selected && isExport(selected)) && <div className="aw-split">
       <Card className="aw-main" icon={LIST} title={tr('My submissions')} subtitle={tr('Records you submitted, or that you correct as Trace Agent.')}>
         {mineLoading && !mineLoaded ? <div className="text-center py-5"><Spinner animation="border" /></div>
           : !mine.length ? <div className="aw-empty"><strong>{tr('No submissions found')}</strong></div>
