@@ -8,6 +8,12 @@ const MB = 1024 * 1024;
 const recordPath = (platform, moduleKey, recordId) => `approval-workflow/${platform}/${moduleKey}/${encodeURIComponent(recordId)}`;
 const toInput = (field, value) => field.input === 'datetime' ? String(value || '').replace(' ', 'T').slice(0, 16) : value;
 const fromInput = (field, value) => field.input === 'datetime' && value ? `${value.replace('T', ' ')}:00`.slice(0, 19) : value;
+const optionValue = (option) => (typeof option === 'string' ? option : option.value);
+const optionLabel = (option) => (typeof option === 'string' ? option : option.label);
+const sameValue = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
+const isBlank = (value) => (Array.isArray(value) ? value.length === 0 : String(value ?? '').trim() === '');
+// AppSheet's Show_If on another field of the record (e.g. Payment Date only when the lot is Paid).
+export const fieldShown = (field, values) => !field.showIf || String(values[field.showIf.field] ?? '').trim() === field.showIf.equals;
 const fileName = (path) => String(path || '').split('/').pop();
 
 // Loads a stored AppSheet file through the API (the request carries the user's session).
@@ -90,17 +96,58 @@ function FileField({ platform, moduleKey, recordId, file, chosen, onChoose, disa
   </div>;
 }
 
+// An AppSheet EnumList: the chosen values as removable chips, plus a box to add one (typed values only where
+// AppSheet allows other values).
+function ListInput({ id, field, value, onChange, disabled }) {
+  const [draft, setDraft] = useState('');
+  const chosen = Array.isArray(value) ? value : [];
+  const options = field.options || [];
+  const known = new Set(options.map(optionValue));
+  const add = (raw) => {
+    const item = String(raw || '').trim();
+    if (!item || chosen.includes(item)) { setDraft(''); return; }
+    if (!field.allowOther && !known.has(item)) { toast.error(`${item} is not one of the choices for ${field.name}.`); return; }
+    onChange([...chosen, item]);
+    setDraft('');
+  };
+  return <div>
+    <div className="d-flex flex-wrap gap-1 mb-1">
+      {chosen.map((item) => <span key={item} className="badge bg-light text-dark border">
+        {item}{!disabled && <button type="button" className="btn btn-link btn-sm p-0 ms-1" aria-label={`Remove ${item}`} onClick={() => onChange(chosen.filter((entry) => entry !== item))}>×</button>}
+      </span>)}
+      {!chosen.length && <span className="small text-muted">None</span>}
+    </div>
+    <div className="d-flex gap-1">
+      <Form.Control id={id} size="sm" list={`${id}-options`} value={draft} disabled={disabled} placeholder={field.allowOther ? 'Choose or type a value' : 'Choose a value'}
+        onChange={(event) => { const next = event.target.value; if (!field.allowOther && known.has(next)) add(next); else setDraft(next); }}
+        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(draft); } }} />
+      <Button size="sm" variant="outline-secondary" disabled={disabled || !draft.trim()} onClick={() => add(draft)}>Add</Button>
+    </div>
+    <datalist id={`${id}-options`}>{options.filter((option) => !chosen.includes(optionValue(option))).map((option) =>
+      <option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</datalist>
+  </div>;
+}
+
 function FieldInput({ field, value, onChange, disabled }) {
   const id = `edit-${field.name}`;
   const common = { id, value: toInput(field, value) ?? '', disabled, onChange: (event) => onChange(fromInput(field, event.target.value)) };
   let control;
-  if (field.input === 'select') {
-    control = <Form.Select {...common}><option value="">—</option>{field.options.map((option) => <option key={option} value={option}>{option}</option>)}</Form.Select>;
+  if (field.input === 'multiselect') {
+    control = <ListInput id={id} field={field} value={value} onChange={onChange} disabled={disabled} />;
+  } else if (field.input === 'select' && field.allowOther) {
+    // AppSheet lets users type a value that is not in the list.
+    control = <><Form.Control list={`${id}-options`} maxLength={field.maxLength || undefined} {...common} placeholder="Choose or type a value" />
+      <datalist id={`${id}-options`}>{field.options.map((option) => <option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</datalist></>;
+  } else if (field.input === 'select') {
+    control = <Form.Select {...common}><option value="">—</option>{field.options.map((option) =>
+      <option key={optionValue(option)} value={optionValue(option)}>{optionLabel(option)}</option>)}</Form.Select>;
+  } else if (field.input === 'yesno') {
+    control = <Form.Select {...common}><option value="">—</option><option value="TRUE">Yes</option><option value="FALSE">No</option></Form.Select>;
   } else if (field.input === 'textarea') {
-    control = <Form.Control as="textarea" rows={3} {...common} />;
+    control = <Form.Control as="textarea" rows={3} maxLength={field.maxLength || undefined} {...common} />;
   } else {
-    const type = { number: 'number', date: 'date', datetime: 'datetime-local', time: 'time' }[field.input] || 'text';
-    control = <Form.Control type={type} step={field.step} maxLength={field.maxLength || undefined} {...common} />;
+    const type = { number: 'number', date: 'date', datetime: 'datetime-local', time: 'time', email: 'email', tel: 'tel', url: 'url' }[field.input] || 'text';
+    control = <Form.Control type={type} step={field.input === 'time' ? 1 : field.step} maxLength={field.maxLength || undefined} {...common} />;
   }
   return <Form.Group className="mb-2 col-md-6"><Form.Label htmlFor={id} className="small mb-1">{field.name}{field.required && ' *'}</Form.Label>{control}
     {field.hint && <div className="small text-muted mt-1">{field.hint}</div>}</Form.Group>;
@@ -123,15 +170,17 @@ export function SupervisorEditModal({ show, onHide, platform = '3ts', moduleKey,
       .catch((error) => setLoadError(error.response?.data?.message || 'Unable to open this record for editing.'));
   }, [show, platform, moduleKey, recordId]);
 
-  const changed = useMemo(() => form ? Object.fromEntries(form.fields
-    .filter((field) => String(values[field.name] ?? '') !== String(field.value ?? ''))
-    .map((field) => [field.name, values[field.name] === '' ? null : values[field.name]])) : {}, [form, values]);
+  // Fields AppSheet hides for the current values are not shown and their edits are not sent.
+  const visibleFields = useMemo(() => form ? form.fields.filter((field) => fieldShown(field, values)) : [], [form, values]);
+  const changed = useMemo(() => Object.fromEntries(visibleFields
+    .filter((field) => !sameValue(values[field.name], field.value))
+    .map((field) => [field.name, values[field.name] === '' ? null : values[field.name]])), [visibleFields, values]);
   const chosenFiles = Object.entries(files).filter(([, file]) => file);
   const hasChanges = Object.keys(changed).length > 0 || chosenFiles.length > 0;
   const decided = form && form.status !== 'Pending Approval';
 
   async function save() {
-    const missing = form.fields.find((field) => field.required && String(values[field.name] ?? '').trim() === '');
+    const missing = visibleFields.find((field) => field.required && isBlank(values[field.name]));
     if (missing) { toast.error(`${missing.name} is required.`); return; }
     setSaving(true);
     try {
@@ -173,7 +222,7 @@ export function SupervisorEditModal({ show, onHide, platform = '3ts', moduleKey,
             chosen={files[file.name] || null} disabled={saving} onChoose={(chosen) => setFiles((prev) => ({ ...prev, [file.name]: chosen }))} />)}
         </>}
         {!!form.fields.length && <><h6 className="mt-3">Data</h6><div className="row">
-          {form.fields.map((field) => <FieldInput key={field.name} field={field} value={values[field.name]} disabled={saving}
+          {visibleFields.map((field) => <FieldInput key={field.name} field={field} value={values[field.name]} disabled={saving}
             onChange={(value) => setValues((prev) => ({ ...prev, [field.name]: value }))} />)}
         </div></>}
         <Form.Group className="mt-2"><Form.Label className="small mb-1">Reason for the change (kept in the edit history)</Form.Label>

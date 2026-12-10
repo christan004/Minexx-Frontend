@@ -113,3 +113,49 @@ test('an "Other" missing document needs a name before it can be uploaded', () =>
   fireEvent.change(screen.getByLabelText('Document name'), { target: { value: 'Trading License' } });
   expect(upload).not.toBeDisabled();
 });
+
+describe('AppSheet field types', () => {
+  const appSheetForm = {
+    ...form, module: 'Purchase', files: [],
+    fields: [
+      { name: 'Lot Status', type: 'Enum', input: 'select', value: 'Arrival', options: ['Arrival', 'Paid'] },
+      { name: 'Payment Date', type: 'Date', input: 'date', value: '', showIf: { field: 'Lot Status', equals: 'Paid' } },
+      { name: 'Supplier Name', type: 'Ref', input: 'select', value: 'm1', options: [{ value: 'm1', label: 'Kalima' }, { value: 'm2', label: 'Rubaya' }] },
+      { name: 'Transport Method', type: 'EnumList', input: 'multiselect', value: ['Vehicle'], options: ['Vehicle', 'Boat'] },
+      { name: 'Presence of ASI', type: 'Yes/No', input: 'yesno', value: 'FALSE' },
+    ],
+  };
+  beforeEach(() => {
+    api.get.mockImplementation(async () => ({ data: { form: appSheetForm } }));
+    api.post.mockResolvedValue({ data: { reopened: false } });
+  });
+
+  test('a Ref shows the row names and sends the key', async () => {
+    open();
+    const supplier = await screen.findByLabelText('Supplier Name');
+    expect(screen.getByRole('option', { name: 'Rubaya' })).toBeInTheDocument();
+    fireEvent.change(supplier, { target: { value: 'm2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1].changes).toEqual({ 'Supplier Name': 'm2' });
+  });
+
+  test('a field shown only for another field\'s value appears when that value is chosen', async () => {
+    open();
+    await screen.findByLabelText('Lot Status');
+    expect(screen.queryByLabelText('Payment Date')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Lot Status'), { target: { value: 'Paid' } });
+    expect(screen.getByLabelText('Payment Date')).toBeInTheDocument();
+  });
+
+  test('EnumList values are added and removed as a list; Yes/No sends TRUE or FALSE', async () => {
+    open();
+    await screen.findByLabelText('Transport Method');
+    fireEvent.change(screen.getByLabelText('Transport Method'), { target: { value: 'Boat' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Vehicle' }));
+    fireEvent.change(screen.getByLabelText('Presence of ASI'), { target: { value: 'TRUE' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1].changes).toEqual({ 'Transport Method': ['Boat'], 'Presence of ASI': 'TRUE' });
+  });
+});
