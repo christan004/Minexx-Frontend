@@ -13,12 +13,15 @@ export function platformFor(country, dashboard) {
 export const currentDashboard = () => (localStorage.getItem('_dash') === '3ts' ? '3ts' : 'gold');
 export const keyOf = (row) => `${row.module}::${row.record_id}`;
 
+// Modules not reviewed on the Approvals page: export documents are reviewed with their export.
+export const HIDDEN_MODULES = new Set(['export_documents']);
+
 // Companies of Email Configuration that have at least one module assigned.
 export const companiesFromCatalog = (data) => (data?.companies || [])
   .map((company) => ({
     id: String(company.id),
     name: company.name || String(company.id),
-    modules: (company.modules || []).filter(Boolean).map((m) => ({ key: m.key, label: m.label || m.key })),
+    modules: (company.modules || []).filter((m) => m && !HIDDEN_MODULES.has(m.key)).map((m) => ({ key: m.key, label: m.label || m.key })),
   }))
   .filter((company) => company.modules.length);
 

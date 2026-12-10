@@ -18,7 +18,7 @@ const miner = { key: 'miner', label: 'Miners' };
 const production = { key: 'production', label: 'Production' };
 const companies = [
   { id: 'c1', name: 'COMICVDE', modules: [purchase, miner] },
-  { id: 'c2', name: 'BASEMIN', modules: [production] },
+  { id: 'c2', name: 'BASEMIN', modules: [production, { key: 'export_documents', label: 'Export Documents' }] },
   { id: 'c3', name: 'NO MODULES SARL', modules: [] },
   { id: 'c4', name: 'EXPORTER SARL', modules: [{ key: 'export', label: 'Export' }] },
 ];
@@ -318,4 +318,14 @@ test('a link from a supervisor email opens the company, module tab and record', 
     expect(api.get).toHaveBeenCalledWith('approval-workflow/3ts/miner/M-1');
     expect(window.location.search).toBe('');
   } finally { window.history.pushState({}, '', '/'); }
+});
+
+test('the Export Documents module has no tab, column or count on Approvals', async () => {
+  pending.push({ module: 'export_documents', moduleLabel: 'Export Documents', record_id: 'ED-1', company_id: 'c2', company_name: 'BASEMIN', submitted_at: at });
+  mockApi();
+  await renderPage();
+  expect(screen.queryByRole('columnheader', { name: 'Export Documents' })).toBeNull();
+  expect(within(screen.getByLabelText('Company')).getByText('BASEMIN (1 pending)')).toBeTruthy();
+  await chooseCompany('c2', 'PR-1');
+  expect(tabNames()).toEqual(['Production 1']);
 });
