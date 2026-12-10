@@ -6,6 +6,11 @@ export const RootMenu = [
         iconStyle: <i className="flaticon-layout"></i>,
         to: 'overview',
     },
+    {
+        title:'Approvals',
+        iconStyle: <i className="flaticon-381-success-2"></i>,
+        to: 'approval-workflow',
+    },
      {
         title:'Purchase',
         iconStyle: <i className="flaticon-381-list"></i>,
@@ -126,11 +131,6 @@ export const RootMenu = [
         ]
     },
     {
-        title:'Approvals',
-        iconStyle: <i className="flaticon-381-success-2"></i>,
-        to: 'approval-workflow',
-    },
-    {
         title:'Email Configuration',
         iconStyle: <i className="flaticon-381-settings"></i>,
         to: 'emailconfig',
@@ -142,6 +142,11 @@ export const RegulatorMenu = [
         title:'Overview',
         iconStyle: <i className="flaticon-layout"></i>,
         to: 'overview',
+    },
+    {
+        title:'Approvals',
+        iconStyle: <i className="flaticon-381-success-2"></i>,
+        to: 'approval-workflow',
     },
      {
         title:'Purchase',
@@ -252,11 +257,6 @@ export const RegulatorMenu = [
         to:'Systemhealth',
         },
          {
-        title:'Approvals',
-        iconStyle: <i className="flaticon-381-success-2"></i>,
-        to: 'approval-workflow',
-    },
-    {
         title:'Email Configuration',
         iconStyle: <i className="flaticon-381-settings"></i>,
         to: 'emailconfig',
@@ -347,6 +347,11 @@ export const IMenu = [
         title:'Overview',
         iconStyle: <i className="flaticon-layout"></i>,
         to: 'overview',
+    },
+    {
+        title:'Approvals',
+        iconStyle: <i className="flaticon-381-success-2"></i>,
+        to: 'approval-workflow',
     },
      {
         title:'Purchase',
@@ -456,11 +461,6 @@ export const IMenu = [
         to:'Systemhealth',
         },
          {
-        title:'Approvals',
-        iconStyle: <i className="flaticon-381-success-2"></i>,
-        to: 'approval-workflow',
-    },
-    {
         title:'Email Configuration',
         iconStyle: <i className="flaticon-381-settings"></i>,
         to: 'emailconfig',
@@ -472,6 +472,11 @@ export const TogoMenu = [
         title:'Overview',
         iconStyle: <i className="flaticon-layout"></i>,
         to: 'overview',
+    },
+    {
+        title:'Approvals',
+        iconStyle: <i className="flaticon-381-success-2"></i>,
+        to: 'approval-workflow',
     },
     {
         title:'Purchase',
@@ -557,11 +562,6 @@ export const TogoMenu = [
         ]
     }  ,
      {
-        title:'Approvals',
-        iconStyle: <i className="flaticon-381-success-2"></i>,
-        to: 'approval-workflow',
-    },
-    {
         title:'Email Configuration',
         iconStyle: <i className="flaticon-381-settings"></i>,
         to: 'emailconfig',
