@@ -32,6 +32,10 @@ function FilePreview({ platform, recordId, item, value }) {
   if (state.error) return <div className="aw-xp-preview aw-muted">{tr('Could not load the file')}</div>;
   if (state.url && IMAGE.test(value)) return <div className="aw-xp-preview"><a href={state.url} target="_blank" rel="noreferrer"><img src={state.url} alt={item.label} /></a></div>;
   if (state.driveUrl) return <div className="aw-xp-preview"><iframe title={item.label} src={state.driveUrl} /></div>;
+  if (state.url && /\.pdf$/i.test(value)) return <div className="aw-xp-preview aw-xp-pdf">
+    <iframe title={item.label} src={state.url} />
+    <a href={state.url} target="_blank" rel="noreferrer">{tr('Open in a new tab')}</a>
+  </div>;
   return <div className="aw-xp-preview">{href ? <a href={href} target="_blank" rel="noreferrer">{tr('Open document')}</a> : <span className="aw-muted">{String(value).split('/').pop()}</span>}</div>;
 }
 

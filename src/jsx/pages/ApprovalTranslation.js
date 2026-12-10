@@ -10,6 +10,7 @@ const fr = {
   'To review': 'À examiner',
   'Refresh': 'Actualiser',
   'Refreshing…': 'Actualisation…',
+  'Open in a new tab': 'Ouvrir dans un nouvel onglet',
   'Review export': 'Examiner l’exportation',
   'Export review': 'Examen de l’exportation',
   'Export': 'Exportation',
