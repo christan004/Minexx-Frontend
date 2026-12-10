@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ToastContainer } from 'react-toastify';
 import ApprovalWorkflow, { UNDO_MS, platformFor } from './ApprovalWorkflow';
 import api from '../../services/ApprovalApi';
@@ -16,7 +16,7 @@ const companies = [
   { id: 'c3', name: 'NO MODULES SARL', modules: [] },
 ];
 const at = new Date(Date.now() - 2 * 86400000).toISOString();
-const pending = [
+const basePending = [
   { module: 'purchase', moduleLabel: 'Purchases', record_id: 'P-1', company_id: 'c1', company_name: 'COMICVDE', submitted_at: at, submitted_by_name: 'Agent One' },
   { module: 'miner', moduleLabel: 'Miners', record_id: 'M-1', company_id: 'c1', company_name: 'COMICVDE', submitted_at: at, submission_cycle: 2 },
   { module: 'production', moduleLabel: 'Production', record_id: 'PR-1', company_id: 'c2', company_name: 'BASEMIN', submitted_at: at },
@@ -31,9 +31,31 @@ const approval = {
 };
 const editForm = { fields: [{ name: 'Mine/Concession Name', value: 'MRM-17' }, { name: 'Weight', value: '320' }], files: [{ name: 'Picture', kind: 'image', value: '', stored: false }] };
 
-const mockApi = ({ companiesFail = false } = {}) => api.get.mockImplementation(async (path) => {
+// A small stand-in for the server: counts per company and module, and pages of 5 records.
+let pending = [];
+const decide = (module, recordId) => { pending = pending.filter((r) => !(r.module === module && r.record_id === recordId)); };
+const summary = () => {
+  const groups = new Map();
+  pending.forEach((r) => {
+    const key = `${r.module}::${r.company_id}`;
+    const g = groups.get(key) || { module: r.module, company_id: r.company_id, pending: 0, overdue: 0 };
+    g.pending += 1;
+    groups.set(key, g);
+  });
+  return [...groups.values()];
+};
+const pageOf = ({ company, module, page = 1, pageSize = 5, search = '' }) => {
+  const all = pending.filter((r) => r.company_id === company && r.module === module && (!search || r.record_id.toLowerCase().includes(search.toLowerCase())));
+  const pages = Math.max(Math.ceil(all.length / pageSize), 1);
+  const current = Math.min(page, pages);
+  return { success: true, approvals: all.slice((current - 1) * pageSize, current * pageSize), total: all.length, page: current, pageSize, pages };
+};
+const pendingPageCalls = () => api.get.mock.calls.filter(([path]) => path.endsWith('/pending')).map(([, options]) => options.params);
+
+const mockApi = ({ companiesFail = false } = {}) => api.get.mockImplementation(async (path, options = {}) => {
   if (path === 'approval-workflow/companies') return companiesFail ? Promise.reject(new Error('down')) : { data: { platform: '3ts', companies } };
-  if (path.endsWith('/pending')) return { data: { approvals: pending } };
+  if (path.endsWith('/pending/summary')) return { data: { groups: summary() } };
+  if (path.endsWith('/pending')) return { data: pageOf(options.params) };
   if (path.endsWith('/mine')) return { data: { submissions: [] } };
   if (path.endsWith('/edit-form')) return { data: { form: editForm } };
   return { data: { approval } };
@@ -44,9 +66,19 @@ const renderPage = async () => {
   await screen.findByText(/Pending by company and module|Could not load the companies/);
 };
 const tabNames = () => screen.getAllByRole('tab', { name: /Purchases|Miners|Production|All/ }).map((t) => t.textContent);
+const chooseCompany = async (id, firstRef) => {
+  fireEvent.change(screen.getByLabelText('Company'), { target: { value: id } });
+  if (firstRef) await screen.findByRole('button', { name: firstRef });
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
+  pending = basePending.map((r) => ({ ...r }));
+  api.patch.mockImplementation(async (path, body) => {
+    const [, , module, recordId] = path.split('/');
+    decide(module, decodeURIComponent(recordId));
+    return { data: { workflow: { status: body.decision === 'reject' ? 'Not Approved' : 'Approved' }, notification: { sent: true } } };
+  });
   localStorage.setItem('_dash', '3ts');
   localStorage.setItem('_lang', 'en');
   localStorage.setItem('_authUsr', JSON.stringify({ type: 'regulator', roles: ['supervisor'] }));
@@ -68,18 +100,21 @@ test('lists only Email Configuration companies, and the tabs follow the selected
   expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All companies (overview)', 'COMICVDE (2 pending)', 'BASEMIN (1 pending)']);
   expect(screen.getByText(/2 pending records belong to a company or module not set up in Email Configuration/)).toBeTruthy();
 
-  fireEvent.change(select, { target: { value: 'c1' } });
-  expect(tabNames()).toEqual(['All 2', 'Purchases 1', 'Miners 1']);
-  expect(screen.getByRole('button', { name: 'P-1' })).toBeTruthy();
-  expect(screen.queryByText('PR-9')).toBeNull();
-  expect(screen.getByText('Resubmitted')).toBeTruthy();
+  // The overview loads only the counts; no records yet.
+  expect(pendingPageCalls()).toEqual([]);
+
+  await chooseCompany('c1', 'P-1');
+  expect(tabNames()).toEqual(['Purchases 1', 'Miners 1']);
+  expect(pendingPageCalls()).toEqual([{ company: 'c1', module: 'purchase', page: 1, pageSize: 5, search: undefined }]);
+  expect(screen.queryByRole('button', { name: 'M-1' })).toBeNull();
 
   fireEvent.click(screen.getByRole('tab', { name: 'Miners 1' }));
+  await screen.findByRole('button', { name: 'M-1' });
   expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'M-1' })).toBeTruthy();
+  expect(screen.getByText('Resubmitted')).toBeTruthy();
 
-  fireEvent.change(select, { target: { value: 'c2' } });
-  expect(tabNames()).toEqual(['All 1', 'Production 1']);
+  await chooseCompany('c2', 'PR-1');
+  expect(tabNames()).toEqual(['Production 1']);
 });
 
 test('users without the supervisor role cannot use the page', async () => {
@@ -93,7 +128,7 @@ test('users without the supervisor role cannot use the page', async () => {
 test('the review panel shows the module table fields, with concession names', async () => {
   mockApi();
   await renderPage();
-  fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'c1' } });
+  await chooseCompany('c1', 'P-1');
   fireEvent.click(screen.getByRole('button', { name: 'P-1' }));
   const panel = await screen.findByRole('complementary', { name: 'Record review' });
   await within(panel).findByText('Rubaya Concession');
@@ -105,9 +140,8 @@ test('the review panel shows the module table fields, with concession names', as
 
 test('disapproving needs a reason, which is sent with the decision', async () => {
   mockApi();
-  api.patch.mockResolvedValue({ data: { workflow: { status: 'Not Approved' }, notification: { sent: true } } });
   await renderPage();
-  fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'c1' } });
+  await chooseCompany('c1', 'P-1');
   fireEvent.click(screen.getByRole('button', { name: 'Disapprove P-1' }));
   const confirm = await screen.findByRole('button', { name: 'Disapprove and notify' });
   expect(confirm.disabled).toBe(true);
@@ -115,16 +149,16 @@ test('disapproving needs a reason, which is sent with the decision', async () =>
   expect(confirm.disabled).toBe(false);
   await act(async () => { fireEvent.click(confirm); });
   expect(api.patch).toHaveBeenCalledWith('approval-workflow/3ts/purchase/P-1/decision', { decision: 'reject', reason: 'Photo unclear.' });
-  expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull());
+  expect(screen.getByRole('tab', { name: 'Purchases 0' })).toBeTruthy();
 });
 
 test('approve waits for the undo window, and undo cancels it', async () => {
   jest.useFakeTimers();
   try {
     mockApi();
-    api.patch.mockResolvedValue({ data: { workflow: { status: 'Approved' }, notification: { sent: true } } });
     await renderPage();
-    fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'c1' } });
+    await chooseCompany('c1', 'P-1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve P-1' }));
     expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull();
@@ -133,27 +167,31 @@ test('approve waits for the undo window, and undo cancels it', async () => {
     expect(api.patch).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'P-1' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Approve M-1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve P-1' }));
     await act(async () => { jest.advanceTimersByTime(UNDO_MS + 100); });
-    expect(api.patch).toHaveBeenCalledWith('approval-workflow/3ts/miner/M-1/decision', { decision: 'approve', reason: '' });
+    expect(api.patch).toHaveBeenCalledWith('approval-workflow/3ts/purchase/P-1/decision', { decision: 'approve', reason: '' });
   } finally { jest.useRealTimers(); }
 });
 
 test('approving several records uses the bulk endpoint, which sends one summary email', async () => {
+  pending.push({ ...basePending[0], record_id: 'P-2', submitted_by_name: 'Agent Two' });
   mockApi();
-  api.post.mockResolvedValue({ data: { approved: 1, failed: 1, results: [
-    { module: 'purchase', recordId: 'P-1', status: 'Approved' },
-    { module: 'miner', recordId: 'M-1', error: 'Users cannot approve or reject their own submissions', statusCode: 403 },
-  ] } });
+  api.post.mockImplementation(async () => {
+    decide('purchase', 'P-1');
+    return { data: { approved: 1, failed: 1, results: [
+      { module: 'purchase', recordId: 'P-1', status: 'Approved' },
+      { module: 'purchase', recordId: 'P-2', error: 'Users cannot approve or reject their own submissions', statusCode: 403 },
+    ] } };
+  });
   await renderPage();
-  fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'c1' } });
+  await chooseCompany('c1', 'P-1');
   fireEvent.click(screen.getByLabelText('Select all'));
   fireEvent.click(screen.getByRole('button', { name: 'Approve selected (2)' }));
   await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Approve all' })); });
-  expect(api.post).toHaveBeenCalledWith('approval-workflow/3ts/decisions/bulk', { items: [{ module: 'purchase', recordId: 'P-1' }, { module: 'miner', recordId: 'M-1' }] });
-  expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'M-1' })).toBeTruthy();
-  expect(await screen.findByText(/M-1: Users cannot approve/)).toBeTruthy();
+  expect(api.post).toHaveBeenCalledWith('approval-workflow/3ts/decisions/bulk', { items: [{ module: 'purchase', recordId: 'P-1' }, { module: 'purchase', recordId: 'P-2' }] });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull());
+  expect(screen.getByRole('button', { name: 'P-2' })).toBeTruthy();
+  expect(await screen.findByText(/P-2: Users cannot approve/)).toBeTruthy();
 });
 
 test('the page is in French when French is chosen', async () => {
@@ -170,4 +208,30 @@ test('an error loading the companies is shown, with a retry', async () => {
   await renderPage();
   expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   expect(screen.queryByText('Pending by company and module')).toBeNull();
+});
+
+test('records come 5 a page, with previous and next', async () => {
+  for (let i = 2; i <= 7; i += 1) pending.push({ ...basePending[0], record_id: `P-${i}` });
+  mockApi();
+  await renderPage();
+  await chooseCompany('c1', 'P-1');
+  expect(screen.getByText('1–5 of 7')).toBeTruthy();
+  expect(screen.getByText('Page 1 of 2')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'P-6' })).toBeNull();
+  expect(screen.getByRole('button', { name: /Previous/ }).disabled).toBe(true);
+
+  fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+  await screen.findByRole('button', { name: 'P-6' });
+  expect(screen.getByText('6–7 of 7')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull();
+  expect(pendingPageCalls().pop()).toMatchObject({ company: 'c1', module: 'purchase', page: 2, pageSize: 5 });
+});
+
+test('my submissions load only when that tab is opened', async () => {
+  mockApi();
+  await renderPage();
+  expect(api.get.mock.calls.some(([path]) => path.endsWith('/mine'))).toBe(false);
+  fireEvent.click(screen.getByRole('tab', { name: /My submissions/ }));
+  expect(await screen.findByText('No submissions found')).toBeTruthy();
+  expect(api.get).toHaveBeenCalledWith('approval-workflow/3ts/mine');
 });

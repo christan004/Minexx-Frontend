@@ -3,7 +3,7 @@ import { Button, Form, Modal, Spinner } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import api from '../../services/ApprovalApi';
 import { isSupervisor, mayReviewModule } from '../../services/reviewAccess';
-import { currentDashboard, inCatalog, keyOf, loadCompanies, loadPending, notifyApprovalsChanged, platformFor } from '../../services/approvalInbox';
+import { PAGE_SIZE, currentDashboard, inCatalog, keyOf, loadCompanies, loadPendingPage, loadSummary, notifyApprovalsChanged, platformFor, sumPending } from '../../services/approvalInbox';
 import { showDecisionResult } from './SubmissionDecision';
 import BusyLabel from '../components/BusyLabel';
 import { SupervisorEditModal, useStoredFile } from '../components/SupervisorEdit';
@@ -18,6 +18,7 @@ export const UNDO_MS = 5000;
 const HISTORY_LABELS = { submitted: 'Submitted', resubmitted: 'Resubmitted', approve: 'Approved', approved: 'Approved', reject: 'Disapproved', rejected: 'Disapproved', edited: 'Edited', supervisor_edited: 'Edited by supervisor', edited_after_approval: 'Changed after approval' };
 const QUICK_REASONS = ['Photo unclear', 'Document missing', 'Weight does not match', 'Wrong mine or pit', 'Duplicate record'];
 const DAY = 24 * 60 * 60 * 1000;
+const EMPTY_PAGE = { rows: [], total: 0, page: 1, pages: 1 };
 
 const daysWaiting = (at) => (at ? Math.max(0, Math.floor((Date.now() - new Date(at).getTime()) / DAY)) : 0);
 const waitLabel = (days) => (days === 0 ? tr('Today') : days === 1 ? tr('1 day') : tr('{n} days', { n: days }));
@@ -53,13 +54,20 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
 
   const [view, setView] = useState('review');
   const [loading, setLoading] = useState(true);
-  const [pending, setPending] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [pageData, setPageData] = useState(EMPTY_PAGE);
+  const [pageNo, setPageNo] = useState(1);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [mine, setMine] = useState([]);
+  const [mineLoaded, setMineLoaded] = useState(false);
+  const [mineLoading, setMineLoading] = useState(false);
   const [companies, setCompanies] = useState([]);
   const [companiesFailed, setCompaniesFailed] = useState(false);
   const [companyId, setCompanyId] = useState('');
-  const [moduleKey, setModuleKey] = useState('all');
+  const [moduleKey, setModuleKey] = useState('');
   const [search, setSearch] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [checked, setChecked] = useState({});
   const [queued, setQueued] = useState({});
   const [decided, setDecided] = useState(0);
@@ -77,18 +85,14 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
   const timers = useRef({});
   const mounted = useRef(true);
 
+  // The overview needs only the counts; the records are loaded a page at a time for the open tab.
   const load = useCallback(async () => {
     if (!supervisor) { setLoading(false); return; }
     setLoading(true);
     try {
-      const [pendingRows, mineRes, companyList] = await Promise.all([
-        loadPending(platform),
-        api.get(`approval-workflow/${platform}/mine`).catch(() => ({ data: { submissions: [] } })),
-        loadCompanies(country, dashboard).catch(() => null),
-      ]);
+      const [groupRows, companyList] = await Promise.all([loadSummary(platform), loadCompanies(country, dashboard).catch(() => null)]);
       if (!mounted.current) return;
-      setPending(pendingRows);
-      setMine(mineRes.data.submissions || []);
+      setGroups(groupRows);
       setCompanies(companyList || []);
       setCompaniesFailed(!companyList);
     } catch (error) {
@@ -98,28 +102,76 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
 
   useEffect(() => { load(); }, [load]);
 
-  const removePending = (rows) => {
-    const keys = new Set(rows.map(keyOf));
-    setPending((items) => items.filter((item) => !keys.has(keyOf(item))));
-    setDecided((n) => n + rows.length);
+  const refreshCounts = useCallback(() => loadSummary(platform)
+    .then((groupRows) => { if (mounted.current) setGroups(groupRows); })
+    .catch(() => {}), [platform]);
+
+  const loadMine = useCallback(async () => {
+    setMineLoading(true);
+    try {
+      const { data } = await api.get(`approval-workflow/${platform}/mine`);
+      if (!mounted.current) return;
+      setMine(data.submissions || []);
+      setMineLoaded(true);
+    } catch (error) {
+      if (mounted.current) toast.error(errorText(error, 'Unable to load your submissions.'));
+    } finally { if (mounted.current) setMineLoading(false); }
+  }, [platform]);
+
+  // My submissions are loaded only when that tab is opened.
+  useEffect(() => { if (supervisor && view === 'mine' && !mineLoaded) loadMine(); }, [supervisor, view, mineLoaded, loadMine]);
+
+  // Only the open company and module tab is loaded, one page at a time.
+  useEffect(() => {
+    if (!supervisor || !companyId || !moduleKey) { setPageData(EMPTY_PAGE); return undefined; }
+    let live = true;
+    setPageLoading(true);
+    loadPendingPage(platform, { company: companyId, module: moduleKey, page: pageNo, search: searchQuery })
+      .then((data) => {
+        if (!live || !mounted.current) return;
+        setPageData(data);
+        if (data.page !== pageNo) setPageNo(data.page);
+      })
+      .catch((error) => { if (live && mounted.current) { setPageData(EMPTY_PAGE); toast.error(errorText(error, 'Unable to load approvals.')); } })
+      .finally(() => { if (live && mounted.current) setPageLoading(false); });
+    return () => { live = false; };
+  }, [supervisor, platform, companyId, moduleKey, pageNo, searchQuery, reloadKey]);
+
+  // The search goes to the server once typing stops.
+  useEffect(() => {
+    const text = search.trim();
+    if (text === searchQuery) return undefined;
+    const timer = setTimeout(() => { setSearchQuery(text); setPageNo(1); }, 350);
+    return () => clearTimeout(timer);
+  }, [search, searchQuery]);
+
+  // Decided records leave the counts at once; the counts and the page are then read again.
+  const settle = useCallback((decidedRows) => {
+    if (!decidedRows.length) return;
+    setGroups((items) => items.map((g) => {
+      const n = decidedRows.filter((row) => row.module === g.module && String(row.company_id) === String(g.company_id)).length;
+      return n ? { ...g, pending: Math.max(0, g.pending - n) } : g;
+    }));
+    setDecided((n) => n + decidedRows.length);
     notifyApprovalsChanged();
-  };
+    refreshCounts();
+    setReloadKey((k) => k + 1);
+  }, [refreshCounts]);
+
+  const removePending = settle;
 
   const commitApprove = useCallback(async (row) => {
     try {
       const { data } = await api.patch(`approval-workflow/${platform}/${row.module}/${encodeURIComponent(row.record_id)}/decision`, { decision: 'approve', reason: '' });
       if (!mounted.current) return;
-      const key = keyOf(row);
-      setPending((items) => items.filter((item) => keyOf(item) !== key));
-      setDecided((n) => n + 1);
-      notifyApprovalsChanged();
+      settle([row]);
       showDecisionResult(data.workflow?.status, data.notification);
     } catch (error) {
       if (mounted.current) toast.error(`${row.record_id}: ${errorText(error, 'Unable to approve.')}`);
     } finally {
       if (mounted.current) setQueued((q) => { const next = { ...q }; delete next[keyOf(row)]; return next; });
     }
-  }, [platform]);
+  }, [platform, settle]);
 
   // An approval waiting for Undo is still sent if the page closes first.
   useEffect(() => {
@@ -132,26 +184,22 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
   }, [commitApprove]);
 
   const companyById = useMemo(() => new Map(companies.map((c) => [c.id, c])), [companies]);
-  const listed = useMemo(() => inCatalog(pending, companies).filter((row) => !queued[keyOf(row)]), [pending, companies, queued]);
-  const outOfScope = companiesFailed ? 0 : pending.filter((row) => !queued[keyOf(row)]).length - listed.length;
+  const listedGroups = useMemo(() => inCatalog(groups, companies), [groups, companies]);
+  const queuedRows = Object.values(queued);
+  const matches = (company, module) => (item) => (!company || String(item.company_id) === company) && (!module || item.module === module);
+  const count = (company, module) => Math.max(0, sumPending(listedGroups.filter(matches(company, module))) - queuedRows.filter(matches(company, module)).length);
+  const listedTotal = count();
+  const outOfScope = companiesFailed ? 0 : Math.max(0, sumPending(groups) - sumPending(listedGroups));
 
-  const count = (company, module = 'all') => listed.filter((row) => (!company || String(row.company_id) === company) && (module === 'all' || row.module === module)).length;
   const company = companyById.get(companyId) || null;
-  const tabs = company ? [{ key: 'all', label: tr('All') }, ...company.modules] : [];
+  const tabs = company ? company.modules : [];
   const overviewModules = useMemo(() => {
     const seen = new Map();
     companies.forEach((c) => c.modules.forEach((m) => { if (!seen.has(m.key)) seen.set(m.key, m); }));
     return [...seen.values()];
   }, [companies]);
 
-  const rows = useMemo(() => {
-    if (!company) return [];
-    const q = search.trim().toLowerCase();
-    return listed
-      .filter((row) => String(row.company_id) === company.id && (moduleKey === 'all' || row.module === moduleKey))
-      .filter((row) => !q || [row.record_id, row.moduleLabel, row.module, submitter(row)].join(' ').toLowerCase().includes(q))
-      .sort((a, b) => new Date(a.submitted_at || 0) - new Date(b.submitted_at || 0));
-  }, [listed, company, moduleKey, search]);
+  const rows = pageData.rows.filter((row) => !queued[keyOf(row)]);
 
   const isExport = (row) => platform === '3ts' && row.module === 'export';
   const pickable = rows.filter((row) => !isExport(row) && mayReviewModule(row.module));
@@ -159,8 +207,15 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
   const allChecked = pickable.length > 0 && checkedRows.length === pickable.length;
 
   const closePanel = () => { setSelected(null); setDetail(null); setForm(null); };
-  const chooseCompany = (id) => { setCompanyId(id); setModuleKey('all'); setChecked({}); closePanel(); setSearch(''); };
-  const chooseModule = (key) => { setModuleKey(key); setChecked({}); closePanel(); };
+  // A company opens on the module given, else its first module with pending records.
+  const chooseCompany = (id, module) => {
+    const next = companyById.get(id);
+    const first = next ? module || next.modules.find((m) => count(id, m.key) > 0)?.key || next.modules[0]?.key || '' : '';
+    setCompanyId(id); setModuleKey(first); setPageNo(1); setSearch(''); setSearchQuery(''); setChecked({}); closePanel();
+  };
+  const chooseModule = (key) => { setModuleKey(key); setPageNo(1); setChecked({}); closePanel(); };
+  const goToPage = (n) => { setPageNo(n); setChecked({}); closePanel(); };
+  const refreshAll = () => { load(); setReloadKey((k) => k + 1); if (view === 'mine') loadMine(); };
 
   // The panel shows the same fields as the module's table and edit form, with the record's photos and documents.
   const openRow = async (row) => {
@@ -192,7 +247,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
 
   const approve = (row) => {
     const key = keyOf(row);
-    setQueued((q) => ({ ...q, [key]: true }));
+    setQueued((q) => ({ ...q, [key]: row }));
     setChecked((c) => { const next = { ...c }; delete next[key]; return next; });
     openNext([row]);
     const timer = setTimeout(() => { delete timers.current[key]; commitApprove(row); }, UNDO_MS);
@@ -240,7 +295,8 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
   const afterEdit = async () => {
     const row = editing;
     setEditing(null);
-    await load();
+    refreshCounts();
+    setReloadKey((k) => k + 1);
     notifyApprovalsChanged();
     if (selected && keyOf(selected) === keyOf(row)) openRow(row);
     if (mayReviewModule(row.module)) setApproveAfterEdit(row);
@@ -254,7 +310,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
       await api.patch(`approval-workflow/${platform}/${selected.module}/${encodeURIComponent(selected.record_id)}/resubmit`, { changes: parsed });
       toast.success(tr('Corrections resubmitted for approval.'));
       closePanel();
-      await load();
+      await loadMine();
     } catch (error) { toast.error(errorText(error, 'Unable to resubmit this record.')); }
     finally { setBusy(null); }
   };
@@ -263,16 +319,18 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
     return <div className="container-fluid aw-page"><Card title={tr('Supervisor access required')}><div className="card-body"><p className="mb-0">{tr('Only users with the supervisor role can open Approvals.')}</p></div></Card></div>;
   }
 
-  const late = listed.filter((row) => daysWaiting(row.submitted_at) >= 7).length;
+  const late = listedGroups.reduce((n, g) => n + (Number(g.overdue) || 0), 0);
   const stats = [
-    { n: listed.length, label: 'Waiting for review', tone: 'warning', icon: 'M12 8v5M12 16.5v.5' },
+    { n: listedTotal, label: 'Waiting for review', tone: 'warning', icon: 'M12 8v5M12 16.5v.5' },
     { n: late, label: 'Waiting 7 days or more', tone: 'danger', icon: 'M12 7v5l3 2' },
     { n: companies.filter((c) => count(c.id) > 0).length, label: 'Companies with pending work', tone: 'primary', icon: 'M4 21V8l8-5 8 5v13M9 21v-6h6v6' },
     { n: decided, label: 'Decided this session', tone: 'success', icon: CHECK },
   ];
   const canDecide = Boolean(detail && detail.permissions?.canReview && mayReviewModule(detail.moduleKey || selected?.module));
   const canEdit = Boolean(detail && detail.permissions?.canSupervisorEdit);
-  const moduleName = moduleKey === 'all' ? '' : ` · ${tabs.find((t) => t.key === moduleKey)?.label || moduleKey}`;
+  const moduleName = ` · ${tabs.find((t) => t.key === moduleKey)?.label || moduleKey}`;
+  const from = pageData.total ? (pageData.page - 1) * PAGE_SIZE + 1 : 0;
+  const to = Math.min(pageData.page * PAGE_SIZE, pageData.total);
 
   return <div className="container-fluid aw-page">
     <div className="row page-titles"><ol className="breadcrumb">
@@ -281,9 +339,9 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
     </ol></div>
 
     <div className="aw-viewbar" role="tablist" aria-label={tr('Approvals')}>
-      <button type="button" role="tab" aria-selected={view === 'review'} className={view === 'review' ? 'active' : ''} onClick={() => setView('review')}>{tr('To review')} <span>{listed.length}</span></button>
-      <button type="button" role="tab" aria-selected={view === 'mine'} className={view === 'mine' ? 'active' : ''} onClick={() => { setView('mine'); closePanel(); }}>{tr('My submissions')} <span>{mine.length}</span></button>
-      <Button size="sm" variant="" className="aw-btn aw-btn-outline ms-auto" onClick={load} disabled={loading}><BusyLabel busy={loading} busyText={tr('Refreshing…')}>{tr('Refresh')}</BusyLabel></Button>
+      <button type="button" role="tab" aria-selected={view === 'review'} className={view === 'review' ? 'active' : ''} onClick={() => setView('review')}>{tr('To review')} <span>{listedTotal}</span></button>
+      <button type="button" role="tab" aria-selected={view === 'mine'} className={view === 'mine' ? 'active' : ''} onClick={() => { setView('mine'); closePanel(); }}>{tr('My submissions')}{mineLoaded && <span>{mine.length}</span>}</button>
+      <Button size="sm" variant="" className="aw-btn aw-btn-outline ms-auto" onClick={refreshAll} disabled={loading || pageLoading || mineLoading}><BusyLabel busy={loading || pageLoading || mineLoading} busyText={tr('Refreshing…')}>{tr('Refresh')}</BusyLabel></Button>
     </div>
 
     {view === 'review' && <>
@@ -324,7 +382,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
               {overviewModules.map((m) => {
                 if (!c.modules.some((cm) => cm.key === m.key)) return <td key={m.key} title={tr('Not assigned')} />;
                 const n = count(c.id, m.key);
-                return <td key={m.key}>{n ? <button type="button" className="aw-count" aria-label={tr('{n} pending {module} for {company}', { n, module: m.label, company: c.name })} onClick={() => { chooseCompany(c.id); setModuleKey(m.key); }}>{n}</button> : <span className="aw-muted">0</span>}</td>;
+                return <td key={m.key}>{n ? <button type="button" className="aw-count" aria-label={tr('{n} pending {module} for {company}', { n, module: m.label, company: c.name })} onClick={() => chooseCompany(c.id, m.key)}>{n}</button> : <span className="aw-muted">0</span>}</td>;
               })}
               <td className="fw-bold">{count(c.id)}</td>
             </tr>)}</tbody>
@@ -342,7 +400,9 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
             <Form.Control type="search" aria-label={tr('Search records')} placeholder={tr('Search reference, module or submitter')} value={search} onChange={(e) => setSearch(e.target.value)} className="aw-search" />
             <span className="aw-muted">{tr('Oldest first')}</span>
           </div>
-          {!rows.length
+          {pageLoading && !rows.length
+            ? <div className="text-center py-5"><Spinner animation="border" /></div>
+            : !rows.length
             ? <div className="aw-empty"><span className="aw-empty-icon"><Icon path={CHECK} size={26} /></span><strong>{tr('All caught up')}</strong><p className="aw-muted mb-0">{tr('Nothing waiting for {where}.', { where: company.name + moduleName })}</p></div>
             : <div className="table-responsive"><table className="table aw-table mb-0">
               <thead><tr><th className="aw-check"><span className="visually-hidden">{tr('Select')}</span></th><th>{tr('Reference')}</th><th>{tr('Module')}</th><th>{tr('Submitted by')}</th><th>{tr('Submitted on')}</th><th>{tr('Waiting')}</th><th>{tr('Why pending')}</th><th>{tr('Action')}</th></tr></thead>
@@ -366,6 +426,14 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
                 </tr>;
               })}</tbody>
             </table></div>}
+          {pageData.total > 0 && <nav className="aw-pager" aria-label={tr('Pages')}>
+            <span className="aw-muted">{tr('{from}–{to} of {total}', { from, to, total: pageData.total })}</span>
+            <div className="aw-pager-buttons">
+              <button type="button" disabled={pageLoading || pageData.page <= 1} onClick={() => goToPage(pageData.page - 1)}>‹ {tr('Previous')}</button>
+              <span className="aw-pager-current">{tr('Page {page} of {pages}', { page: pageData.page, pages: pageData.pages })}</span>
+              <button type="button" disabled={pageLoading || pageData.page >= pageData.pages} onClick={() => goToPage(pageData.page + 1)}>{tr('Next')} ›</button>
+            </div>
+          </nav>}
         </Card>
 
         {selected && <ReviewPanel platform={platform} row={selected} detail={detail} form={form} loading={detailLoading} companyName={company.name}
@@ -376,7 +444,8 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
 
     {view === 'mine' && <div className="aw-split">
       <Card className="aw-main" icon={LIST} title={tr('My submissions')} subtitle={tr('Records you submitted, or that you correct as Trace Agent.')}>
-        {!mine.length ? <div className="aw-empty"><strong>{tr('No submissions found')}</strong></div>
+        {mineLoading && !mineLoaded ? <div className="text-center py-5"><Spinner animation="border" /></div>
+          : !mine.length ? <div className="aw-empty"><strong>{tr('No submissions found')}</strong></div>
           : <div className="table-responsive"><table className="table aw-table mb-0">
             <thead><tr><th>{tr('Reference')}</th><th>{tr('Module')}</th><th>{tr('Company')}</th><th>{tr('Status')}</th><th>{tr('Submitted on')}</th></tr></thead>
             <tbody>{mine.map((row) => <tr key={keyOf(row)} className={selected && keyOf(selected) === keyOf(row) ? 'aw-selected' : ''}>
