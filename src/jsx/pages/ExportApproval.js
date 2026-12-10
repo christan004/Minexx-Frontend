@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Form, Spinner } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import api from '../../services/ApprovalApi';
@@ -102,6 +102,10 @@ export default function ExportApproval({ platform = '3ts', row, companyName, onC
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const reviewPath = `export-review/3ts/${encodeURIComponent(id)}`;
+  const top = useRef(null);
+
+  // The review opens below the filters: bring it into view.
+  useEffect(() => { top.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }, [id]);
 
   const load = useCallback(async () => {
     setLoading(true); setFailed(false);
@@ -159,7 +163,7 @@ export default function ExportApproval({ platform = '3ts', row, companyName, onC
   const visibleFields = showAll ? fields : fields.slice(0, 12);
   const labelOf = (key) => items.find((i) => i.key === key)?.label || key;
 
-  return <section className="card aw-card aw-xp" aria-label={tr('Export review')}>
+  return <section ref={top} className="card aw-card aw-xp" aria-label={tr('Export review')}>
     <div className="card-header aw-card-header aw-xp-header">
       <div className="aw-head">
         <button type="button" className="aw-icon" aria-label={tr('Back to the list')} onClick={onClose}><Icon path={BACK} /></button>

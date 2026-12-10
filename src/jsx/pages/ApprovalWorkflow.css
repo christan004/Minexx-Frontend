@@ -215,3 +215,4 @@
 .aw-xp-absent ul { margin: 0.5rem 0 0; padding-left: 1.1rem; columns: 2; }
 .aw-xp-footer { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--aw-border); text-align: right; font-size: 0.85rem; }
 .aw-xp-summary .aw-note { margin-left: 0; margin-right: 0; }
+.aw-xp { scroll-margin-top: 90px; }
