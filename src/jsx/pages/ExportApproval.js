@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Form, Spinner } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import api from '../../services/ApprovalApi';
-import { useStoredFile } from '../components/SupervisorEdit';
+import { ReplaceFileButton, useStoredFile } from '../components/SupervisorEdit';
+import { isSupervisor } from '../../services/reviewAccess';
 import BusyLabel from '../components/BusyLabel';
 import { tr } from './ApprovalTranslation';
 
@@ -23,7 +24,10 @@ const BACK = 'M15 18l-6-6 6-6';
 const DOC = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5';
 const DATA = 'M4 6h16M4 12h16M4 18h10';
 
-const StatusChip = ({ status }) => <span className={`aw-status ${statusClass(status)}`}>{tr(status)}</span>;
+// A document that was never uploaded shows as Missing, like on the export page.
+const StatusChip = ({ status }) => <span className={`aw-status ${statusClass(status)}`}>{tr(status === 'Not Uploaded' ? 'Missing' : status)}</span>;
+// The Note column holds text, not a file: it cannot be uploaded here.
+const uploadable = (item) => item.key !== 'data' && item.key !== 'note';
 
 function FilePreview({ platform, recordId, item, value }) {
   const state = useStoredFile(platform, 'export', recordId, item.label, true);
@@ -40,7 +44,7 @@ function FilePreview({ platform, recordId, item, value }) {
 }
 
 // One reviewable item: the export data or one document.
-function ReviewItem({ item, canReview, busy, onDecide, children, preview }) {
+function ReviewItem({ item, canReview, busy, onDecide, children, preview, compact = false }) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const pending = PENDING.includes(item.status);
@@ -49,7 +53,7 @@ function ReviewItem({ item, canReview, busy, onDecide, children, preview }) {
     event.preventDefault();
     if (reason.trim() && await onDecide(item, 'reject', reason.trim())) { setRejecting(false); setReason(''); }
   };
-  return <div className={`aw-xp-item ${pending ? 'is-pending' : ''} ${statusClass(item.status)}`}>
+  return <div className={`aw-xp-item ${pending ? 'is-pending' : ''} ${compact ? 'is-compact' : ''} ${statusClass(item.status)}`}>
     <div className="aw-xp-item-head">
       <div className="aw-xp-item-title">
         <strong>{tr(item.label)}</strong>
@@ -81,18 +85,24 @@ function ReviewItem({ item, canReview, busy, onDecide, children, preview }) {
   </div>;
 }
 
-function DocumentItem({ platform, recordId, item, value, canReview, busy, onDecide }) {
+function DocumentItem({ platform, recordId, item, value, canReview, canUpload, busy, onDecide, onUploaded }) {
   const [open, setOpen] = useState(false);
   const uploaded = item.status !== 'Not Uploaded';
-  const preview = uploaded && value
-    ? <button type="button" className="aw-xp-view" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? tr('Hide') : tr('View')}</button>
+  // Supervisors upload a missing document, or replace one, the same way as on the export page.
+  const fileButton = canUpload && uploadable(item)
+    ? <ReplaceFileButton platform={platform} moduleKey="export" recordId={recordId} column={item.label} label={tr(item.label)}
+      kind={item.key === 'picture' ? 'image' : 'document'} hasFile={uploaded} className="aw-xp-file-btn" contentClassName="aw-modal" onSaved={onUploaded} />
     : null;
-  return <ReviewItem item={item} canReview={canReview} busy={busy} onDecide={onDecide} preview={preview}>
+  const preview = <>
+    {uploaded && value && <button type="button" className="aw-xp-view" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? tr('Hide') : tr('View')}</button>}
+    {fileButton}
+  </>;
+  return <ReviewItem item={item} canReview={canReview} busy={busy} onDecide={onDecide} preview={preview} compact={!uploaded}>
     {open && <FilePreview platform={platform} recordId={recordId} item={item} value={value} />}
   </ReviewItem>;
 }
 
-export default function ExportApproval({ platform = '3ts', row, companyName, onClose, onSettled }) {
+export default function ExportApproval({ platform = '3ts', row, companyName, onClose, onSettled, onChanged }) {
   const id = row.record_id;
   const [review, setReview] = useState(null);
   const [record, setRecord] = useState(null);
@@ -107,8 +117,9 @@ export default function ExportApproval({ platform = '3ts', row, companyName, onC
   // The review opens below the filters: bring it into view.
   useEffect(() => { top.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }, [id]);
 
-  const load = useCallback(async () => {
-    setLoading(true); setFailed(false);
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
+    setFailed(false);
     const recordPath = `approval-workflow/${platform}/export/${encodeURIComponent(id)}`;
     try {
       const [reviewRes, recordRes, formRes] = await Promise.all([
@@ -148,7 +159,10 @@ export default function ExportApproval({ platform = '3ts', row, companyName, onC
   const documents = items.filter((i) => i.key !== 'data');
   const uploaded = documents.filter((i) => i.status !== 'Not Uploaded');
   const missingRequired = documents.filter((i) => i.status === 'Not Uploaded' && i.required);
-  const notUploaded = documents.filter((i) => i.status === 'Not Uploaded' && !i.required);
+  // Every other missing document is listed too, so a supervisor can upload it (Note is text, not a file).
+  const notUploaded = documents.filter((i) => i.status === 'Not Uploaded' && !i.required && uploadable(i));
+  const canUpload = isSupervisor(JSON.parse(localStorage.getItem('_authUsr') || '{}'));
+  const afterUpload = () => { load({ quiet: true }); onChanged?.(); };
   const counted = items.filter((i) => i.status !== 'Not Uploaded' || i.required);
   const approvedCount = counted.filter((i) => i.status === 'Approved').length;
   const pendingCount = counted.filter((i) => PENDING.includes(i.status)).length;
@@ -208,13 +222,9 @@ export default function ExportApproval({ platform = '3ts', row, companyName, onC
         <div>
           <h5 className="aw-subtitle"><Icon path={DOC} /> {tr('Documents')} <span className="aw-muted">· {tr('{n} uploaded', { n: uploaded.length })}</span></h5>
           <div className="aw-xp-docs">
-            {[...uploaded, ...missingRequired].map((item) => <DocumentItem key={item.key} platform={platform} recordId={id} item={item}
-              value={source[item.label]} canReview={review.canReview} busy={busy} onDecide={decide} />)}
+            {[...uploaded, ...missingRequired, ...notUploaded].map((item) => <DocumentItem key={item.key} platform={platform} recordId={id} item={item}
+              value={source[item.label]} canReview={review.canReview} canUpload={canUpload} busy={busy} onDecide={decide} onUploaded={afterUpload} />)}
           </div>
-          {!!notUploaded.length && <details className="aw-xp-absent">
-            <summary>{tr('{n} optional documents not uploaded', { n: notUploaded.length })}</summary>
-            <ul>{notUploaded.map((i) => <li key={i.key}>{tr(i.label)}</li>)}</ul>
-          </details>}
         </div>
       </div>
 

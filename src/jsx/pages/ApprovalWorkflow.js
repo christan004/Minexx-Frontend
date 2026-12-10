@@ -407,7 +407,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
       </Card>}
 
       {!loading && company && selected && isExport(selected) && <ExportApproval platform={platform} row={selected} companyName={company.name}
-        onClose={closePanel} onSettled={(row) => settle([row])} />}
+        onClose={closePanel} onSettled={(row) => settle([row])} onChanged={() => { refreshCounts(); notifyApprovalsChanged(); }} />}
 
       {!loading && company && !(selected && isExport(selected)) && <div className="aw-split">
         <Card className="aw-main" icon={LIST} title={tr('{company} · pending records', { company: company.name })}>

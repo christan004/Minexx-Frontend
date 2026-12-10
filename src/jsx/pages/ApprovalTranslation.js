@@ -10,6 +10,7 @@ const fr = {
   'To review': 'À examiner',
   'Refresh': 'Actualiser',
   'Refreshing…': 'Actualisation…',
+  'Missing': 'Manquant',
   'Search reference or lot number': 'Rechercher une référence ou un numéro de lot',
   'ID': 'ID',
   'Open in a new tab': 'Ouvrir dans un nouvel onglet',

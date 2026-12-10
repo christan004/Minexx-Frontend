@@ -6,7 +6,12 @@ import api from '../../services/ApprovalApi';
 import { clearSharedRequests } from '../../services/approvalInbox';
 
 jest.mock('../../services/ApprovalApi', () => ({ get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn() }));
-jest.mock('../components/SupervisorEdit', () => ({ SupervisorEditModal: () => null, useStoredFile: () => ({ url: null, loading: false, error: null }) }));
+jest.mock('../components/SupervisorEdit', () => ({
+  SupervisorEditModal: () => null,
+  useStoredFile: () => ({ url: null, loading: false, error: null }),
+  // eslint-disable-next-line react/prop-types
+  ReplaceFileButton: ({ label, hasFile }) => <button type="button" title={`${hasFile ? 'Replace' : 'Upload'} ${label}`}>{hasFile ? 'Edit' : 'Upload'}</button>,
+}));
 
 const purchase = { key: 'purchase', label: 'Purchases' };
 const miner = { key: 'miner', label: 'Miners' };
@@ -266,7 +271,11 @@ test('an export is reviewed item by item on the Approvals page', async () => {
   await within(view).findByText('1 of 4 items approved');
   expect(within(view).getByText('Required documents not uploaded: Telex')).toBeTruthy();
   expect(within(view).getByText('Rubaya Concession')).toBeTruthy();
-  expect(within(view).getByText('1 optional documents not uploaded')).toBeTruthy();
+  // Missing documents are listed with Upload for a supervisor; Note (text, not a file) is not.
+  expect(within(view).getAllByText('Missing')).toHaveLength(1);
+  expect(within(view).getByTitle('Upload Telex')).toBeTruthy();
+  expect(within(view).getByTitle('Replace C2 Form')).toBeTruthy();
+  expect(within(view).queryByText('Note')).toBeNull();
 
   const approveButtons = within(view).getAllByRole('button', { name: /Approve/ });
   expect(approveButtons).toHaveLength(2);

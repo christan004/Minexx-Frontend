@@ -216,3 +216,13 @@
 .aw-xp-footer { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--aw-border); text-align: right; font-size: 0.85rem; }
 .aw-xp-summary .aw-note { margin-left: 0; margin-right: 0; }
 .aw-xp { scroll-margin-top: 90px; }
+
+/* Missing export documents: one compact row each, with Upload for supervisors */
+.aw-xp-item.is-compact { padding: 0.55rem 0.9rem; }
+.aw-xp-item.not-uploaded { opacity: 1; border-style: solid; border-left-color: var(--aw-bad-line); }
+.aw-status.not-uploaded { background: var(--aw-bad-soft); border-color: var(--aw-bad-line); color: var(--aw-bad); }
+.aw-page .aw-xp-file-btn { border: 1px solid var(--aw-accent-line) !important; background: transparent !important; color: var(--aw-accent) !important; border-radius: 7px; padding: 0.15rem 0.65rem; font-size: 0.78rem; font-weight: 500; line-height: 1.5; }
+.aw-page .aw-xp-file-btn:hover { background: var(--aw-accent-soft) !important; }
+.aw-page .aw-xp-file-btn .fa { display: none; }
+.aw-modal .form-control[type='file'] { min-height: auto; }
+.aw-modal .alert-warning { background: var(--aw-warn-soft); border-color: var(--aw-warn-line); color: var(--aw-warn); }

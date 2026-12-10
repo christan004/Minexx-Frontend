@@ -213,7 +213,7 @@ const FILE_LIMITS = {
 
 /** Replaces a single stored file (image or document) of a record. The file is saved the AppSheet way, so the
  *  app and the dashboard both show it, and the record goes back for approval. */
-export function ReplaceFileButton({ platform = '3ts', moduleKey, recordId, column, label, kind = 'document', hasFile = true, onSaved, className = '' }) {
+export function ReplaceFileButton({ platform = '3ts', moduleKey, recordId, column, label, kind = 'document', hasFile = true, onSaved, className = '', contentClassName }) {
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState(null);
   const [note, setNote] = useState('');
@@ -259,7 +259,7 @@ export function ReplaceFileButton({ platform = '3ts', moduleKey, recordId, colum
     <button type="button" className={`btn btn-outline-primary ${className}`} onClick={() => setOpen(true)} title={`${hasFile ? 'Replace' : 'Upload'} ${label}`}>
       <i className="fa fa-pencil me-1" aria-hidden="true" />{hasFile ? 'Edit' : 'Upload'}
     </button>
-    {open && <Modal show onHide={close} backdrop={saving ? 'static' : true} keyboard={!saving}>
+    {open && <Modal show onHide={close} backdrop={saving ? 'static' : true} keyboard={!saving} contentClassName={contentClassName}>
       <Modal.Header closeButton={!saving}><Modal.Title>{hasFile ? 'Replace' : 'Upload'} {label}</Modal.Title></Modal.Header>
       <Modal.Body>
         <Form.Group className="mb-3">
