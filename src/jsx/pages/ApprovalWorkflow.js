@@ -25,7 +25,8 @@ const daysWaiting = (at) => (at ? Math.max(0, Math.floor((Date.now() - new Date(
 const waitLabel = (days) => (days === 0 ? tr('Today') : days === 1 ? tr('1 day') : tr('{n} days', { n: days }));
 const waitTone = (days) => (days >= 7 ? 'late' : days >= 3 ? 'slow' : 'fresh');
 const whyPending = (row) => tr(Number(row.submission_cycle || 1) > 1 ? 'Resubmitted' : 'New');
-const submitter = (row) => row.submitted_by_name || row.submitted_by_email || '—';
+// Purchase and Production records are known by their lot number; other records by their ID.
+const refOf = (row) => row?.reference || row?.record_id;
 const errorText = (error, fallback) => error?.response?.data?.message || tr(fallback);
 const statusClass = (status) => String(status || '').toLowerCase().replace(/\s+/g, '-');
 const shown = (value) => (value === null || value === undefined || value === '' || typeof value === 'object' ? null : String(value));
@@ -103,6 +104,9 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
 
   useEffect(() => { load(); }, [load]);
 
+  // A link in a supervisor email opens its company, module tab and record: ?company=…&module=…&record=…
+  const emailLink = useRef(new URLSearchParams(window.location.search));
+
   const refreshCounts = useCallback(() => loadSummary(platform)
     .then((groupRows) => { if (mounted.current) setGroups(groupRows); })
     .catch(() => {}), [platform]);
@@ -168,7 +172,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
       settle([row]);
       showDecisionResult(data.workflow?.status, data.notification);
     } catch (error) {
-      if (mounted.current) toast.error(`${row.record_id}: ${errorText(error, 'Unable to approve.')}`);
+      if (mounted.current) toast.error(`${refOf(row)}: ${errorText(error, 'Unable to approve.')}`);
     } finally {
       if (mounted.current) setQueued((q) => { const next = { ...q }; delete next[keyOf(row)]; return next; });
     }
@@ -190,7 +194,6 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
   const matches = (company, module) => (item) => (!company || String(item.company_id) === company) && (!module || item.module === module);
   const count = (company, module) => Math.max(0, sumPending(listedGroups.filter(matches(company, module))) - queuedRows.filter(matches(company, module)).length);
   const listedTotal = count();
-  const outOfScope = companiesFailed ? 0 : Math.max(0, sumPending(groups) - sumPending(listedGroups));
 
   const company = companyById.get(companyId) || null;
   const tabs = company ? company.modules : [];
@@ -215,6 +218,22 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
     setCompanyId(id); setModuleKey(first); setPageNo(1); setSearch(''); setSearchQuery(''); setChecked({}); closePanel();
   };
   const chooseModule = (key) => { setModuleKey(key); setPageNo(1); setChecked({}); closePanel(); };
+  useEffect(() => {
+    const params = emailLink.current;
+    const linkCompany = params.get('company');
+    if (loading || !linkCompany || !companies.length) return;
+    emailLink.current = new URLSearchParams();
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    const target = companyById.get(linkCompany);
+    if (!target) return;
+    const linkModule = params.get('module');
+    const known = target.modules.some((m) => m.key === linkModule);
+    setView('review');
+    chooseCompany(linkCompany, known ? linkModule : undefined);
+    const record = params.get('record');
+    if (known && record) openRow({ module: linkModule, record_id: record, company_id: linkCompany });
+  }, [loading, companies]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const goToPage = (n) => { setPageNo(n); setChecked({}); closePanel(); };
   const refreshAll = () => { load(); setReloadKey((k) => k + 1); if (view === 'mine') loadMine(); };
 
@@ -260,7 +279,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
       setQueued((q) => { const next = { ...q }; delete next[key]; return next; });
       toast.dismiss(key);
     };
-    toast.info(<UndoToast text={tr('Approving {ref}…', { ref: row.record_id })} onUndo={undo} />, { toastId: key, autoClose: UNDO_MS });
+    toast.info(<UndoToast text={tr('Approving {ref}…', { ref: refOf(row) })} onUndo={undo} />, { toastId: key, autoClose: UNDO_MS });
   };
 
   const reject = async () => {
@@ -364,12 +383,8 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
             </Form.Select>
           </Form.Group>
           {company && <Button variant="" className="aw-btn aw-btn-outline aw-tall" onClick={() => chooseCompany('')}>{tr('Back to overview')}</Button>}
-          <p className="aw-muted mb-0 aw-filter-note">{tr('Companies and modules come from Email Configuration. Only records waiting for a decision are listed; module pages keep their own Approve, Disapprove and Edit buttons.')}</p>
         </div>
         {companiesFailed && !loading && <div className="aw-note d-flex align-items-center justify-content-between gap-3">{tr('Could not load the companies from Email Configuration.')}<Button size="sm" variant="" className="aw-btn aw-btn-outline" onClick={load}>{tr('Try again')}</Button></div>}
-        {outOfScope > 0 && <div className="aw-note">{outOfScope === 1
-          ? tr('1 pending record belongs to a company or module not set up in Email Configuration, so it is not listed here.')
-          : tr('{n} pending records belong to a company or module not set up in Email Configuration, so they are not listed here.', { n: outOfScope })}</div>}
       </Card>
 
       {loading && <div className="text-center py-5"><Spinner animation="border" /></div>}
@@ -402,7 +417,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
           <div className="aw-toolbar">
             <Form.Check id="aw-all" type="checkbox" label={tr('Select all')} checked={allChecked} disabled={!pickable.length} onChange={() => setChecked(allChecked ? {} : Object.fromEntries(pickable.map((row) => [keyOf(row), true])))} />
             <Button variant="" className="aw-btn aw-btn-success" size="sm" disabled={!checkedRows.length} onClick={() => setBulkOpen(true)}>{tr('Approve selected ({n})', { n: checkedRows.length })}</Button>
-            <Form.Control type="search" aria-label={tr('Search records')} placeholder={tr('Search reference, module or submitter')} value={search} onChange={(e) => setSearch(e.target.value)} className="aw-search" />
+            <Form.Control type="search" aria-label={tr('Search records')} placeholder={tr('Search reference or lot number')} value={search} onChange={(e) => setSearch(e.target.value)} className="aw-search" />
             <span className="aw-muted">{tr('Oldest first')}</span>
           </div>
           {pageLoading && !rows.length
@@ -410,14 +425,13 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
             : !rows.length
             ? <div className="aw-empty"><span className="aw-empty-icon"><Icon path={CHECK} size={26} /></span><strong>{tr('All caught up')}</strong><p className="aw-muted mb-0">{tr('Nothing waiting for {where}.', { where: company.name + moduleName })}</p></div>
             : <div className="table-responsive"><table className="table aw-table mb-0">
-              <thead><tr><th className="aw-check"><span className="visually-hidden">{tr('Select')}</span></th><th>{tr('Reference')}</th><th>{tr('Module')}</th><th>{tr('Submitted by')}</th><th>{tr('Submitted on')}</th><th>{tr('Waiting')}</th><th>{tr('Why pending')}</th><th>{tr('Action')}</th></tr></thead>
+              <thead><tr><th className="aw-check"><span className="visually-hidden">{tr('Select')}</span></th><th>{tr('Reference')}</th><th>{tr('Module')}</th><th>{tr('Submitted on')}</th><th>{tr('Waiting')}</th><th>{tr('Why pending')}</th><th>{tr('Action')}</th></tr></thead>
               <tbody>{rows.map((row) => {
-                const key = keyOf(row), days = daysWaiting(row.submitted_at), reviewable = mayReviewModule(row.module), ref = row.record_id;
+                const key = keyOf(row), days = daysWaiting(row.submitted_at), reviewable = mayReviewModule(row.module), ref = refOf(row);
                 return <tr key={key} className={selected && keyOf(selected) === key ? 'aw-selected' : ''}>
                   <td className="aw-check">{!isExport(row) && reviewable && <Form.Check type="checkbox" aria-label={tr('Select {ref}', { ref })} checked={!!checked[key]} onChange={() => setChecked((c) => ({ ...c, [key]: !c[key] }))} />}</td>
                   <td><button type="button" className="aw-link fw-semibold" onClick={() => openRow(row)}>{ref}</button></td>
                   <td>{row.moduleLabel || row.module}</td>
-                  <td>{submitter(row)}</td>
                   <td className="text-nowrap">{row.submitted_at ? new Date(row.submitted_at).toLocaleDateString() : '—'}</td>
                   <td><span className={`aw-wait ${waitTone(days)}`}>{waitLabel(days)}</span></td>
                   <td>{whyPending(row)}</td>
@@ -456,7 +470,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
           : <div className="table-responsive"><table className="table aw-table mb-0">
             <thead><tr><th>{tr('Reference')}</th><th>{tr('Module')}</th><th>{tr('Company')}</th><th>{tr('Status')}</th><th>{tr('Submitted on')}</th></tr></thead>
             <tbody>{mine.map((row) => <tr key={keyOf(row)} className={selected && keyOf(selected) === keyOf(row) ? 'aw-selected' : ''}>
-              <td><button type="button" className="aw-link fw-semibold" onClick={() => openRow(row)}>{row.record_id}</button></td>
+              <td><button type="button" className="aw-link fw-semibold" onClick={() => openRow(row)}>{refOf(row)}</button></td>
               <td>{row.moduleLabel || row.module}</td>
               <td>{row.company_name || row.company_id || '—'}</td>
               <td><span className={`aw-status ${statusClass(row.status)}`}>{tr(row.status)}</span></td>
@@ -473,7 +487,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
     </div>}
 
     <Modal show={!!rejecting} onHide={() => busy !== 'reject' && setRejecting(null)} centered contentClassName="aw-modal">
-      <Modal.Header closeButton><Modal.Title as="h5">{tr('Disapprove {ref}?', { ref: rejecting?.record_id })}</Modal.Title></Modal.Header>
+      <Modal.Header closeButton><Modal.Title as="h5">{tr('Disapprove {ref}?', { ref: refOf(rejecting) })}</Modal.Title></Modal.Header>
       <Modal.Body>
         <p>{tr('The reason goes to the Trace Agent in the Not Approved email, with the steps to correct and resubmit.')}</p>
         <div className="aw-chips">{QUICK_REASONS.map((label) => { const text = tr(label); return <button key={label} type="button" onClick={() => setReason((r) => (r.trim() ? `${r.trim()}\n${text}.` : `${text}.`))}>+ {text}</button>; })}</div>
@@ -488,7 +502,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
     <Modal show={bulkOpen} onHide={() => busy !== 'bulk' && setBulkOpen(false)} centered contentClassName="aw-modal">
       <Modal.Header closeButton><Modal.Title as="h5">{tr('Approve {n} records?', { n: checkedRows.length })}</Modal.Title></Modal.Header>
       <Modal.Body>
-        <p className="fw-semibold">{checkedRows.map((row) => row.record_id).join(', ')}</p>
+        <p className="fw-semibold">{checkedRows.map(refOf).join(', ')}</p>
         <p className="mb-0">{tr('Each Trace Agent gets one summary email for these records, not one email per record.')}</p>
       </Modal.Body>
       <Modal.Footer>
@@ -498,7 +512,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
     </Modal>
 
     <Modal show={!!approveAfterEdit} onHide={() => setApproveAfterEdit(null)} centered contentClassName="aw-modal">
-      <Modal.Header closeButton><Modal.Title as="h5">{tr('Saved {ref}', { ref: approveAfterEdit?.record_id })}</Modal.Title></Modal.Header>
+      <Modal.Header closeButton><Modal.Title as="h5">{tr('Saved {ref}', { ref: refOf(approveAfterEdit) })}</Modal.Title></Modal.Header>
       <Modal.Body>{tr('Your changes are saved and the record is pending again. Approve it now?')}</Modal.Body>
       <Modal.Footer>
         <Button variant="" className="aw-btn aw-btn-outline" onClick={() => setApproveAfterEdit(null)}>{tr('Keep pending')}</Button>
@@ -533,7 +547,7 @@ function ReviewPanel({ platform, row, detail, form, loading, companyName, canDec
   const files = form?.files || [];
   return <aside className="card aw-card aw-panel" aria-label={tr('Record review')}>
     <div className="card-header aw-card-header">
-      <div><div className="aw-muted">{row.moduleLabel || row.module}{companyName ? ` · ${companyName}` : ''}</div><h4 className="card-title mt-1">{row.record_id}</h4></div>
+      <div><div className="aw-muted">{row.moduleLabel || row.module}{companyName ? ` · ${companyName}` : ''}</div><h4 className="card-title mt-1">{refOf(row)}</h4>{row.reference && row.reference !== row.record_id && <div className="aw-muted small">{tr('ID')} {row.record_id}</div>}</div>
       <button type="button" className="aw-icon" aria-label={tr('Close review panel')} onClick={onClose}><Icon path={CROSS} size={16} /></button>
     </div>
     <div className="card-body">

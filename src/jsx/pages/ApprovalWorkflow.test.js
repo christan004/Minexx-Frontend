@@ -113,7 +113,8 @@ test('lists only Email Configuration companies, and the tabs follow the selected
 
   const select = screen.getByLabelText('Company');
   expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All companies (overview)', 'COMICVDE (2 pending)', 'BASEMIN (1 pending)', 'EXPORTER SARL (1 pending)']);
-  expect(screen.getByText(/2 pending records belong to a company or module not set up in Email Configuration/)).toBeTruthy();
+  expect(screen.queryByText(/not set up in Email Configuration/)).toBeNull();
+  expect(screen.queryByText(/Companies and modules come from Email Configuration/)).toBeNull();
 
   // The overview loads only the counts; no records yet.
   expect(pendingPageCalls()).toEqual([]);
@@ -279,4 +280,33 @@ test('an export is reviewed item by item on the Approvals page', async () => {
   fireEvent.click(within(view).getByRole('button', { name: 'Back to the list' }));
   expect(screen.queryByRole('region', { name: 'Export review' })).toBeNull();
   expect(screen.getByRole('button', { name: 'E-1' })).toBeTruthy();
+});
+
+test('Purchase and Production show the lot number as reference, without a Submitted by column', async () => {
+  pending = pending.map((r) => (r.record_id === 'P-1' ? { ...r, reference: 'LOT-0042' } : r));
+  mockApi();
+  await renderPage();
+  await chooseCompany('c1', 'LOT-0042');
+  expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull();
+  expect(screen.queryByRole('columnheader', { name: 'Submitted by' })).toBeNull();
+  expect(screen.queryByText('Agent One')).toBeNull();
+  expect(screen.getByRole('columnheader', { name: 'Submitted on' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'LOT-0042' }));
+  const panel = await screen.findByRole('complementary', { name: 'Record review' });
+  expect(within(panel).getByText('LOT-0042')).toBeTruthy();
+  expect(within(panel).getByText('ID P-1')).toBeTruthy();
+});
+
+test('a link from a supervisor email opens the company, module tab and record', async () => {
+  window.history.pushState({}, '', '/approval-workflow?company=c1&module=miner&record=M-1');
+  try {
+    mockApi();
+    render(<><ApprovalWorkflow country="DRC" /><ToastContainer /></>);
+    await screen.findByRole('button', { name: 'M-1' });
+    expect(screen.getByRole('tab', { name: 'Miners 1' }).getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByRole('complementary', { name: 'Record review' })).toBeTruthy();
+    expect(api.get).toHaveBeenCalledWith('approval-workflow/3ts/miner/M-1');
+    expect(window.location.search).toBe('');
+  } finally { window.history.pushState({}, '', '/'); }
 });
