@@ -43,3 +43,16 @@ it('is closed to users without the supervisor role', () => {
   expect(screen.getByText('Supervisor access required')).toBeInTheDocument();
   expect(api.get).not.toHaveBeenCalled();
 });
+
+it('shows a loading skeleton until the logs arrive', async () => {
+  let finish;
+  api.get.mockReset().mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  const { container } = render(<OdooLogs />);
+  expect(screen.getByText('Loading the Odoo logs…')).toBeInTheDocument();
+  expect(container.querySelectorAll('.ol-skeleton-row')).toHaveLength(8);
+  await waitFor(() => expect(api.get).toHaveBeenCalled());
+  finish({ data: page });
+  expect(await screen.findByText('ODOO/REH/PUR/002')).toBeInTheDocument();
+  expect(container.querySelectorAll('.ol-skeleton-row')).toHaveLength(0);
+  expect(screen.queryByText('Loading the Odoo logs…')).toBeNull();
+});

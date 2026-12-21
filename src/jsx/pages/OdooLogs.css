@@ -30,3 +30,10 @@
 .ol-page .ol-message { margin-top: 4px; padding: 6px 8px; border-radius: 6px; background: var(--aw-panel-alt); border: 1px solid var(--aw-border);
   font-family: monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .ol-page .ol-pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+/* Loading skeleton (same look as the Email Configuration page) */
+.ol-page .ol-bone { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--aw-border) 25%, var(--aw-panel-alt) 37%, var(--aw-border) 63%); background-size: 400% 100%; animation: ol-shimmer 1.4s ease infinite; }
+.ol-page .ol-tile-value .ol-bone, .ol-page .ol-pager .ol-bone { display: inline-block; vertical-align: middle; }
+.ol-page .ol-bone-pill { border-radius: 999px; }
+@keyframes ol-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .ol-page .ol-bone { animation: none; } }

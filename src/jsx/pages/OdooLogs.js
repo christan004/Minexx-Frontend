@@ -13,6 +13,7 @@ import './OdooLogs.css';
 const FR = {
   'Odoo Logs': 'Journaux Odoo',
   'Purchases and blends sent to Odoo by the connector, for the companies you supervise.': 'Achats et mélanges envoyés à Odoo par le connecteur, pour les sociétés que vous supervisez.',
+  'Loading the Odoo logs…': 'Chargement des journaux Odoo…',
   'Total': 'Total', 'Sent': 'Envoyés', 'Failed': 'Échoués', 'Waiting': 'En attente', 'Emails sent': 'E-mails envoyés',
   'All types': 'Tous les types', 'Purchase': 'Achat', 'Blending': 'Mélange',
   'All statuses': 'Tous les statuts', 'Skipped': 'Ignorés', 'All companies': 'Toutes les sociétés',
@@ -68,6 +69,21 @@ function ReasonCell({ log }) {
     {log.nextAttemptAt && <div className="aw-muted">{t('Next try')}: {when(log.nextAttemptAt)}</div>}
   </div>;
 }
+
+// Loading skeleton: grey shapes where the numbers and rows will appear. Screen readers hear the loading text.
+const Bone = ({ w = '100%', h = '.85rem', className = '' }) => <span className={`ol-bone ${className}`} style={{ width: w, height: h }} />;
+const SKELETON_ROWS = 8;
+const SkeletonRows = () => Array.from({ length: SKELETON_ROWS }, (_, r) => <tr key={r} className="ol-skeleton-row" aria-hidden="true">
+  <td><Bone w="7rem" /></td>
+  <td><Bone w="4.5rem" /></td>
+  <td><Bone w={`${6 + (r % 3)}rem`} /><Bone w="4rem" h=".7rem" className="mt-1" /></td>
+  <td><Bone w={`${5 + ((r * 3) % 4)}rem`} /></td>
+  <td><Bone w="3.8rem" h="1.3rem" className="ol-bone-pill" /><Bone w="3.5rem" h=".7rem" className="mt-1" /></td>
+  <td><Bone w="5rem" /></td>
+  <td><Bone w={`${70 + ((r * 11) % 30)}%`} /><Bone w="45%" h=".7rem" className="mt-1" /></td>
+  <td><Bone w="4rem" /></td>
+  <td><Bone w="3.5rem" h="1.6rem" /></td>
+</tr>);
 
 export default function OdooLogs() {
   const [filters, setFilters] = useState(initialFilters);
@@ -133,9 +149,9 @@ export default function OdooLogs() {
     <div className="ol-tiles">
       {tiles.map((tile) => <button type="button" key={tile.label} onClick={() => showStatus(tile.key)}
         className={`ol-tile ${tile.tone ? `ol-tile-${tile.tone}` : ''} ${filters.status === tile.key ? 'ol-tile-active' : ''}`}>
-        <span className="ol-tile-value">{tile.value}</span><span className="ol-tile-label">{t(tile.label)}</span>
+        <span className="ol-tile-value">{loading ? <Bone w="2.6rem" h="1.7rem" /> : tile.value}</span><span className="ol-tile-label">{t(tile.label)}</span>
       </button>)}
-      <div className="ol-tile ol-tile-static"><span className="ol-tile-value">{s.notified}</span><span className="ol-tile-label">{t('Emails sent')}</span></div>
+      <div className="ol-tile ol-tile-static"><span className="ol-tile-value">{loading ? <Bone w="2.6rem" h="1.7rem" /> : s.notified}</span><span className="ol-tile-label">{t('Emails sent')}</span></div>
     </div>
 
     <section className="card aw-card">
@@ -157,7 +173,8 @@ export default function OdooLogs() {
         <Button size="sm" variant="outline-secondary" onClick={() => { setPage(1); setFilters({ type: '', status: '', companyId: '', search: '', from: '', to: '' }); }}>{t('Clear')}</Button>
       </div>
 
-      <div className="table-responsive">
+      <div className="table-responsive" aria-busy={loading}>
+        {loading && <span className="visually-hidden" role="status">{t('Loading the Odoo logs…')}</span>}
         <table className="table ol-table mb-0">
           <thead><tr>
             <th>{t('When')}</th><th>{t('Type')}</th><th>{t('Lot / Record')}</th><th>{t('Company')}</th><th>{t('Status')}</th>
@@ -165,7 +182,7 @@ export default function OdooLogs() {
           </tr></thead>
           <tbody>
             {!loading && !data.logs.length && <tr><td colSpan={9} className="text-center aw-muted py-4">{t('No Odoo submissions match these filters.')}</td></tr>}
-            {data.logs.map((log) => {
+            {loading ? <SkeletonRows /> : data.logs.map((log) => {
               const key = `${log.type}:${log.recordId}`;
               return <tr key={key} className={log.status === 'failed' ? 'ol-row-failed' : ''}>
                 <td className="text-nowrap">{when(log.sentAt || log.updatedAt)}</td>
@@ -185,7 +202,7 @@ export default function OdooLogs() {
       </div>
 
       <div className="card-body ol-pager">
-        <span className="aw-muted">{t('Page {page} of {pages} · {total} records', { page: data.page, pages: data.pages, total: data.total })}</span>
+        <span className="aw-muted">{loading ? <Bone w="11rem" /> : t('Page {page} of {pages} · {total} records', { page: data.page, pages: data.pages, total: data.total })}</span>
         <div>
           <Button size="sm" variant="outline-secondary" disabled={loading || data.page <= 1} onClick={() => setPage(data.page - 1)}>{t('Previous')}</Button>{' '}
           <Button size="sm" variant="outline-secondary" disabled={loading || data.page >= data.pages} onClick={() => setPage(data.page + 1)}>{t('Next')}</Button>
