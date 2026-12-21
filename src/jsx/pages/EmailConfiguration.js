@@ -94,6 +94,43 @@ const TablePager = ({ total, page, pageSize, onPage, onPageSize }) => {
 
 const Empty = ({ children }) => <div className="text-center text-muted py-4">{children}</div>;
 
+// Loading skeletons: grey shapes in the page's layout, so the page does not jump when the data arrives.
+// Screen readers hear the loading text instead of the shapes.
+const Bone = ({ w = '100%', h = '.9rem', round, className = '' }) => <span className={`ec-bone${round ? ' round' : ''} ${className}`} style={{ width: w, height: h }} />;
+const FieldSkeleton = ({ w = '40%' }) => <div><Bone w={w} h=".8rem" className="mb-2" /><Bone h="2.4rem" /></div>;
+const TableSkeleton = ({ label, rows = 5, cols = 5 }) => <div role="status" aria-busy="true">
+  <span className="visually-hidden">{label}</span>
+  <table className="table mb-0 ec-skeleton-table" aria-hidden="true"><thead><tr>{Array.from({ length: cols }, (_, i) => <th key={i}><Bone w="60%" h=".7rem" /></th>)}</tr></thead>
+    <tbody>{Array.from({ length: rows }, (_, r) => <tr key={r}>{Array.from({ length: cols }, (_, c) => <td key={c}><Bone w={`${55 + ((r * 7 + c * 13) % 40)}%`} /></td>)}</tr>)}</tbody></table>
+</div>;
+const PageSkeleton = ({ label }) => <div role="status" aria-busy="true">
+  <span className="visually-hidden">{label}</span>
+  <div aria-hidden="true">
+    <div className="card"><div className="card-body"><div className="row g-3">
+      <div className="col-md-5"><FieldSkeleton w="25%" /><Bone w="35%" h=".7rem" className="mt-2" /></div>
+      <div className="col-md-4"><FieldSkeleton w="25%" /></div>
+    </div></div></div>
+    <div className="row">
+      <div className="col-xl-8"><div className="card">
+        <div className="card-header"><Bone w="45%" h="1.1rem" /><Bone w="5rem" h="1.4rem" round /></div>
+        <div className="card-body"><div className="row g-4">
+          {[0, 1].map((i) => <div key={i} className="col-md-6"><FieldSkeleton w="50%" /><div className="d-flex gap-2 mt-2"><Bone w="9rem" h="1.6rem" round /><Bone w="7rem" h="1.6rem" round /></div><Bone w="85%" h=".7rem" className="mt-2" /></div>)}
+          <div className="col-12"><FieldSkeleton w="15%" /></div>
+        </div></div>
+        <div className="card-footer"><Bone w="40%" /><Bone w="10rem" h="2.3rem" /></div>
+      </div></div>
+      <div className="col-xl-4"><div className="card">
+        <div className="card-header"><Bone w="55%" h="1.1rem" /></div>
+        <div className="card-body">{[0, 1, 2, 3].map((i) => <div key={i} className="mb-3"><Bone w="30%" h=".65rem" className="mb-1" /><Bone w={`${60 + i * 8}%`} /></div>)}</div>
+      </div></div>
+    </div>
+    <div className="card"><div className="card-body">
+      <div className="d-flex gap-3 mb-3">{['8rem', '7rem', '8rem'].map((w, i) => <Bone key={i} w={w} h="1.8rem" />)}</div>
+      <TableSkeleton rows={4} cols={5} />
+    </div></div>
+  </div>
+</div>;
+
 // Supervisors, Trace Agents and CC fields of the company configuration form.
 const RecipientFields = ({ prefix, form, setForm, supervisorQuery, setSupervisorQuery, traceAgentQuery, setTraceAgentQuery, ccEntry, setCcEntry, saving }) => {
   const allEmails = [...form.supervisors, ...form.traceAgents].map((person) => person.email).concat(form.cc).map((item) => item.toLowerCase());
@@ -271,7 +308,7 @@ const EmailConfiguration = ({ country }) => {
       </div>
     </div>
 
-    {loading ? <div className="card"><div className="card-body"><Empty>{t('Loading configurations…')}</Empty></div></div> : <>
+    {loading ? <PageSkeleton label={t('Loading configurations…')} /> : <>
       {/* 1. What is being configured */}
       <div className="card">
         <div className="card-body">
@@ -357,14 +394,14 @@ const EmailConfiguration = ({ country }) => {
             </Tab>
             <Tab eventKey="deliveries" title={t('Delivery log')}>
               <p className="ec-hint">{t('Recent notification emails and whether they were delivered.')}</p>
-              {loadingDeliveries ? <Empty>{t('Loading email delivery history…')}</Empty> : !deliveries.length ? <Empty>{t('No delivery events recorded.')}</Empty> : <div className="table-responsive"><table className="table align-middle mb-0"><thead><tr><th>{t('Status')}</th><th>{t('Module')}</th><th>{t('Company')}</th><th>{t('Event')}</th><th>{t('Details')}</th><th>{t('Updated')}</th></tr></thead><tbody>
+              {loadingDeliveries ? <TableSkeleton label={t('Loading email delivery history…')} cols={6} /> : !deliveries.length ? <Empty>{t('No delivery events recorded.')}</Empty> : <div className="table-responsive"><table className="table align-middle mb-0"><thead><tr><th>{t('Status')}</th><th>{t('Module')}</th><th>{t('Company')}</th><th>{t('Event')}</th><th>{t('Details')}</th><th>{t('Updated')}</th></tr></thead><tbody>
                 {deliveryRows.map((entry) => <tr key={entry.id}><td><span className={`badge ${DELIVERY_BADGE[entry.status] || 'bg-secondary'}`}>{t(entry.status || 'unknown')}</span></td><td>{moduleLabel(entry.module)}</td><td>{entry.companyName || entry.companyId || '—'}</td><td className="text-break">{entry.eventId || '—'}</td><td className="text-break">{entry.reason || '—'}</td><td className="text-nowrap">{formatDate(entry.updatedAt || entry.sentAt)}</td></tr>)}
               </tbody></table></div>}
               {!loadingDeliveries && deliveries.length > 0 && <TablePager total={deliveries.length} page={deliveryPage} pageSize={deliveryPageSize} onPage={setDeliveryPage} onPageSize={(size) => { setDeliveryPageSize(size); setDeliveryPage(1); }} />}
             </Tab>
             <Tab eventKey="history" title={t('Change history')} disabled={!selectedModule}>
               <p className="ec-hint">{t('Changes to the {module} recipients of {company}.', { module: selectedModule?.label, company: selectedCompany?.name })}</p>
-              {loadingAudit ? <Empty>{t('Loading configuration history…')}</Empty> : !audit.length ? <Empty>{t('No configuration changes recorded.')}</Empty> : <div className="table-responsive"><table className="table align-middle mb-0"><thead><tr><th>{t('Action')}</th><th>{t('Previous assignments')}</th><th>{t('New assignments')}</th><th>{t('Changed by')}</th><th>{t('When')}</th></tr></thead><tbody>
+              {loadingAudit ? <TableSkeleton label={t('Loading configuration history…')} rows={3} /> : !audit.length ? <Empty>{t('No configuration changes recorded.')}</Empty> : <div className="table-responsive"><table className="table align-middle mb-0"><thead><tr><th>{t('Action')}</th><th>{t('Previous assignments')}</th><th>{t('New assignments')}</th><th>{t('Changed by')}</th><th>{t('When')}</th></tr></thead><tbody>
                 {audit.map((entry) => <tr key={entry.id}><td className="text-nowrap">{t(entry.action)} · rev {entry.revision}</td><td>{describeAssignment(entry.previous)}</td><td>{describeAssignment(entry.next)}</td><td>{entry.actor?.email || t('administrator')}</td><td className="text-nowrap">{formatDate(entry.createdAt)}</td></tr>)}
               </tbody></table></div>}
             </Tab>

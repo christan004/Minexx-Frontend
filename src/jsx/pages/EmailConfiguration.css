@@ -29,3 +29,12 @@
 .email-config table th { font-size: .75rem; text-transform: uppercase; letter-spacing: .03em; color: #6c757d; font-weight: 600; white-space: nowrap; }
 .email-config tr.ec-current td { background: #f3f8ff; }
 .email-config .ec-chip .ec-avatar { width: 1.4rem; height: 1.4rem; font-size: .65rem; margin-left: -.45rem; }
+
+/* Loading skeleton */
+.email-config .ec-bone { display: block; border-radius: .35rem; background: linear-gradient(90deg, #eceff3 25%, #f6f7f9 37%, #eceff3 63%); background-size: 400% 100%; animation: ec-shimmer 1.4s ease infinite; }
+.email-config .ec-bone.round { border-radius: 999px; }
+.email-config .card-header .ec-bone, .email-config .card-footer .ec-bone { display: inline-block; }
+.email-config .ec-skeleton-table th, .email-config .ec-skeleton-table td { border-color: #f1f3f5; }
+@keyframes ec-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .email-config .ec-bone { animation: none; } }
+[data-theme-version="dark"] .email-config .ec-bone { background: linear-gradient(90deg, #2a2f3a 25%, #343a46 37%, #2a2f3a 63%); background-size: 400% 100%; }

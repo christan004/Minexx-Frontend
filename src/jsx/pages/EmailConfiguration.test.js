@@ -92,3 +92,14 @@ test('the page is in French when French is the selected language', async () => {
     expect(screen.queryByText('Save configuration')).toBeNull();
   } finally { localStorage.removeItem('_lang'); }
 });
+
+test('a loading skeleton shows until the configurations arrive', async () => {
+  let finish;
+  api.get.mockImplementation(path => (path.endsWith('/catalog') ? new Promise((resolve) => { finish = resolve; }) : Promise.resolve({data:{}})));
+  const { container } = render(<EmailConfiguration country="DRC" />);
+  expect(screen.getByText('Loading configurations…')).toBeTruthy();
+  expect(container.querySelectorAll('.ec-bone').length).toBeGreaterThan(10);
+  finish({data:{platform:'3ts', configurations:[], registered:[production], tables:[], companies:[{id:'4tk53shf', name:'COMICVDE', modules:[production]}]}});
+  await screen.findByText('1 company in DRC');
+  expect(screen.queryByText('Loading configurations…')).toBeNull();
+});
