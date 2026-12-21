@@ -1,32 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Form, Pagination, Tab, Tabs } from 'react-bootstrap';
 import { toast } from 'react-toastify';
-import CompanyModuleForm from './CompanyModuleForm';
 import settingsApi from '../../services/ApprovalApi';
 import './EmailConfiguration.css';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const EMPTY_PERSON = { uid: '', name: '', email: '' };
-const emptyForm = () => ({ supervisor: { ...EMPTY_PERSON }, traceAgent: { ...EMPTY_PERSON }, cc: [], enabled: true });
+const emptyForm = () => ({ supervisors: [], traceAgents: [], cc: [], enabled: true });
+// Several Supervisors and Trace Agents per company; older configurations only have the single-person field.
+const peopleOf = (config, role) => {
+  const many = config?.[`${role}s`];
+  return (Array.isArray(many) && many.length ? many : [config?.[role]]).filter((person) => person?.email);
+};
+const emailsOf = (config, role) => list(peopleOf(config, role).map((person) => person.email));
 const personLabel = (person) => (person?.name ? `${person.name} <${person.email}>` : person?.email || '');
 const formatDate = (value) => (value ? new Date(value).toLocaleString() : '—');
 const list = (items) => (items || []).join(', ') || '—';
-const describeAssignment = (entry) => (entry ? `Supervisor: ${entry.supervisor?.email || '—'} · Trace Agent: ${entry.traceAgent?.email || '—'} · CC: ${list(entry.cc)}` : '—');
+const describeAssignment = (entry) => (entry ? `Supervisors: ${emailsOf(entry, 'supervisor')} · Trace Agents: ${emailsOf(entry, 'traceAgent')} · CC: ${list(entry.cc)}` : '—');
 const initials = (person) => (person.name || person.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
 
 const statusOf = (config) => (!config ? { tone: 'none', label: 'Not configured' } : config.enabled === false ? { tone: 'disabled', label: 'Disabled' } : { tone: 'active', label: 'Active' });
 const StatusPill = ({ config }) => { const status = statusOf(config); return <span className={`ec-status ${status.tone}`}>{status.label}</span>; };
 const DELIVERY_BADGE = { sent: 'bg-success', failed: 'bg-danger', pending: 'bg-warning text-dark', sending: 'bg-warning text-dark' };
 
-// A recipient field that searches dashboard users as the administrator types, and also accepts a typed address.
-const PersonPicker = ({ id, label, help, query, person, disabled, onType, onPick }) => {
+// A recipient list: search dashboard users as the administrator types and pick one, or type an address and
+// press Enter or Add. Each added person shows as a chip that can be removed.
+const PeoplePicker = ({ id, label, help, query, setQuery, people, disabled, onAdd, onRemove }) => {
   const [suggestions, setSuggestions] = useState([]);
   const [open, setOpen] = useState(false);
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const type = (value) => {
-    onType(value);
+    setQuery(value);
     clearTimeout(timer.current);
     const term = value.trim();
     if (term.length < 2) { setSuggestions([]); return; }
@@ -37,19 +42,28 @@ const PersonPicker = ({ id, label, help, query, person, disabled, onType, onPick
       }).catch(() => setSuggestions([]));
     }, 250);
   };
-  const pick = (candidate) => { onPick(candidate); setSuggestions([]); setOpen(false); };
+  const add = (person) => { if (onAdd(person)) { setQuery(''); setSuggestions([]); setOpen(false); } };
+  const addTyped = () => add({ uid: '', name: '', email: query.trim() });
 
   return <div className="ec-picker">
     <Form.Label htmlFor={id} className="fw-semibold">{label}</Form.Label>
-    <Form.Control id={id} type="text" autoComplete="off" value={query} disabled={disabled} placeholder="Search by name or email, or type an address"
-      onFocus={() => suggestions.length && setOpen(true)} onBlur={() => setOpen(false)} onChange={(event) => type(event.target.value)} />
+    <div className="input-group">
+      <Form.Control id={id} type="text" autoComplete="off" value={query} disabled={disabled} placeholder="Search by name or email, or type an address"
+        onFocus={() => suggestions.length && setOpen(true)} onBlur={() => setOpen(false)} onChange={(event) => type(event.target.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addTyped(); } }} />
+      <Button variant="outline-primary" disabled={disabled || !query.trim()} onClick={addTyped}>Add</Button>
+    </div>
     {open && suggestions.length > 0 && <div className="list-group shadow ec-suggestions">
-      {suggestions.map((candidate) => <button type="button" key={candidate.uid} className="list-group-item list-group-item-action" onMouseDown={(event) => event.preventDefault()} onClick={() => pick(candidate)}>
+      {suggestions.map((candidate) => <button type="button" key={candidate.uid} className="list-group-item list-group-item-action" onMouseDown={(event) => event.preventDefault()} onClick={() => add({ uid: candidate.uid, name: candidate.name, email: candidate.email })}>
         <strong>{candidate.name || candidate.email}</strong><span className="d-block small text-muted">{candidate.email}{candidate.company ? ` · ${candidate.company}` : ''}</span>
       </button>)}
     </div>}
-    {person.uid && <div className="ec-person"><span className="ec-avatar">{initials(person)}</span><span><strong className="d-block">{person.name || person.email}</strong><span className="text-muted">{person.email}</span></span></div>}
-    {help && <Form.Text muted>{help}</Form.Text>}
+    {!people.length ? <span className="ec-hint d-block mt-2">Nobody added yet.</span>
+      : <div className="ec-chips mt-2">{people.map((person) => <span key={person.email} className="ec-chip" title={person.email}>
+        <span className="ec-avatar">{initials(person)}</span>{personLabel(person)}
+        <button type="button" aria-label={`Remove ${person.email}`} disabled={disabled} onClick={() => onRemove(person.email)}>×</button>
+      </span>)}</div>}
+    {help && <Form.Text muted className="d-block">{help}</Form.Text>}
   </div>;
 };
 
@@ -79,12 +93,18 @@ const TablePager = ({ total, page, pageSize, onPage, onPageSize }) => {
 
 const Empty = ({ children }) => <div className="text-center text-muted py-4">{children}</div>;
 
-// Supervisor, Trace Agent and CC fields of the company configuration form.
+// Supervisors, Trace Agents and CC fields of the company configuration form.
 const RecipientFields = ({ prefix, form, setForm, supervisorQuery, setSupervisorQuery, traceAgentQuery, setTraceAgentQuery, ccEntry, setCcEntry, saving }) => {
-  const allEmails = [form.supervisor.email, form.traceAgent?.email, ...form.cc].filter(Boolean).map((item) => item.toLowerCase());
-  const setPerson = (role, setQuery) => ({
-    onType: (value) => { setQuery(value); setForm((current) => ({ ...current, [role]: { uid: '', name: '', email: value.trim() } })); },
-    onPick: (candidate) => { setForm((current) => ({ ...current, [role]: { uid: candidate.uid, name: candidate.name, email: candidate.email } })); setQuery(personLabel(candidate)); },
+  const allEmails = [...form.supervisors, ...form.traceAgents].map((person) => person.email).concat(form.cc).map((item) => item.toLowerCase());
+  const roleHandlers = (field, title) => ({
+    onAdd: (person) => {
+      const email = String(person.email || '').trim().toLowerCase();
+      if (!EMAIL_PATTERN.test(email)) { toast.error(`Enter or select a valid ${title} email.`); return false; }
+      if (allEmails.includes(email)) { toast.error('This address is already in the configuration.'); return false; }
+      setForm((current) => ({ ...current, [field]: [...current[field], { ...person, email }] }));
+      return true;
+    },
+    onRemove: (email) => setForm((current) => ({ ...current, [field]: current[field].filter((person) => person.email !== email) })),
   });
   const addCc = () => {
     const email = ccEntry.trim().toLowerCase();
@@ -95,10 +115,10 @@ const RecipientFields = ({ prefix, form, setForm, supervisorQuery, setSupervisor
   };
   return <div className="row g-4">
     <div className="col-md-6">
-      <PersonPicker id={`${prefix}supervisor-email`} label="Supervisor Email" help="Receives each new submission to approve or disapprove." query={supervisorQuery} person={form.supervisor} disabled={saving} {...setPerson('supervisor', setSupervisorQuery)} />
+      <PeoplePicker id={`${prefix}supervisor-email`} label="Supervisor Emails" help="Each Supervisor receives every new submission and can approve or disapprove it." query={supervisorQuery} setQuery={setSupervisorQuery} people={form.supervisors} disabled={saving} {...roleHandlers('supervisors', 'Supervisor')} />
     </div>
     <div className="col-md-6">
-      <PersonPicker id={`${prefix}trace-agent-email`} label="Responsible Trace Agent Email" help="Receives the outcome when submitted data is approved or disapproved." query={traceAgentQuery} person={form.traceAgent || EMPTY_PERSON} disabled={saving} {...setPerson('traceAgent', setTraceAgentQuery)} />
+      <PeoplePicker id={`${prefix}trace-agent-email`} label="Responsible Trace Agent Emails" help="Each Trace Agent receives the outcome when submitted data is approved or disapproved." query={traceAgentQuery} setQuery={setTraceAgentQuery} people={form.traceAgents} disabled={saving} {...roleHandlers('traceAgents', 'Trace Agent')} />
     </div>
     <div className="col-12">
       <Form.Label htmlFor={`${prefix}cc-email`} className="fw-semibold">CC Emails</Form.Label>
@@ -117,7 +137,6 @@ const EmailConfiguration = ({ country }) => {
   const user = JSON.parse(localStorage.getItem('_authUsr') || '{}');
   const isAdmin = user.type === 'minexx';
   const [catalog, setCatalog] = useState(null);
-  const [adding, setAdding] = useState(false);
   const [configurations, setConfigurations] = useState([]);
   const [moduleKey, setModuleKey] = useState('');
   const platform = catalog?.platform;
@@ -161,7 +180,6 @@ const EmailConfiguration = ({ country }) => {
     let active = true;
     setLoading(true);
     setCatalog(null);
-    setAdding(false);
     settingsApi.get('email-configurations/catalog', { params: { country, dashboard } }).then(({ data }) => {
       if (!active) return;
       setCatalog(data);
@@ -177,31 +195,17 @@ const EmailConfiguration = ({ country }) => {
   const selectCompany = id => {
     setCompanyId(id);
     setModuleKey(companies.find(item => item.id === id)?.modules[0]?.key || '');
-    setAdding(false);
     setCcEntry('');
-  };
-
-  const addModule = async fields => {
-    setSaving(true);
-    try {
-      const { data } = await settingsApi.post('email-configurations/catalog/modules', { ...fields, country, dashboard, companyId });
-      setCatalog(current => ({ ...current, companies: current.companies.map(c => c.id === companyId ? { ...c, modules: [...c.modules, data.module] } : c) }));
-      setModuleKey(data.module.key);
-      setAdding(false);
-      toast.success('Module added.');
-    } finally { setSaving(false); }
   };
 
   useEffect(() => {
     if (saved) {
-      setForm({ supervisor: saved.supervisor || { ...EMPTY_PERSON }, traceAgent: saved.traceAgent || { ...EMPTY_PERSON }, cc: saved.cc || [], enabled: saved.enabled !== false });
-      setSupervisorQuery(personLabel(saved.supervisor));
-      setTraceAgentQuery(personLabel(saved.traceAgent));
+      setForm({ supervisors: peopleOf(saved, 'supervisor'), traceAgents: peopleOf(saved, 'traceAgent'), cc: saved.cc || [], enabled: saved.enabled !== false });
     } else {
       setForm(emptyForm());
-      setSupervisorQuery('');
-      setTraceAgentQuery('');
     }
+    setSupervisorQuery('');
+    setTraceAgentQuery('');
     setAudit([]);
   }, [moduleKey, platform, companyId, saved]);
 
@@ -217,19 +221,19 @@ const EmailConfiguration = ({ country }) => {
   }, [tab, configurationPath, companyId, moduleKey, platform, saved?.revision]);
 
   const save = async () => {
-    const supervisorEmail = String(form.supervisor.email || '').trim().toLowerCase();
-    const traceAgentEmail = String(form.traceAgent?.email || '').trim().toLowerCase();
     if (!selectedModule || !selectedCompany) { toast.error('Select a module and company.'); return; }
-    if (!supervisorEmail && !traceAgentEmail) { toast.error('Configure a Supervisor or a Trace Agent.'); return; }
-    if (supervisorEmail && !EMAIL_PATTERN.test(supervisorEmail)) { toast.error('Enter or select a valid supervisor email.'); return; }
-    if (traceAgentEmail && !EMAIL_PATTERN.test(traceAgentEmail)) { toast.error('Enter or select a valid Trace Agent email.'); return; }
+    if (supervisorQuery.trim() || traceAgentQuery.trim()) { toast.error('Press Add to include the typed Supervisor or Trace Agent, or clear the field.'); return; }
+    if (!form.supervisors.length && !form.traceAgents.length) { toast.error('Add at least one Supervisor or Trace Agent.'); return; }
     if (form.cc.some((email) => !EMAIL_PATTERN.test(email))) { toast.error('Remove invalid CC email addresses before saving.'); return; }
     setSaving(true);
     try {
       const response = await settingsApi.put(configurationPath, {
         country, companyName: selectedCompany.name,
-        supervisor: { ...form.supervisor, email: supervisorEmail },
-        traceAgent: traceAgentEmail ? { ...form.traceAgent, email: traceAgentEmail } : null,
+        supervisors: form.supervisors,
+        traceAgents: form.traceAgents,
+        // The first person also goes in the single-person fields, which an older API reads.
+        supervisor: form.supervisors[0] || null,
+        traceAgent: form.traceAgents[0] || null,
         cc: form.cc,
         enabled: form.enabled,
       });
@@ -286,17 +290,12 @@ const EmailConfiguration = ({ country }) => {
               </Form.Select>
               <span className="ec-hint">&nbsp;</span>
             </div>
-            <div className="col-md-3 d-grid">
-              {selectedCompany && <Button variant={adding ? 'outline-secondary' : 'outline-primary'} disabled={saving} onClick={() => setAdding(!adding)}>{adding ? 'Close module setup' : 'Add module'}</Button>}
-              <span className="ec-hint">&nbsp;</span>
-            </div>
           </div>
-          {adding && selectedCompany && <div className="mt-3"><CompanyModuleForm key={companyId} catalog={catalog} company={selectedCompany} onSave={addModule} /></div>}
         </div>
       </div>
 
       {!companies.length ? <div className="alert alert-info">No companies are available for {country} on this platform.</div>
-        : !selectedModule ? <div className="card"><div className="card-body"><Empty>Select or add a module to configure recipients.</Empty></div></div>
+        : !selectedModule ? <div className="card"><div className="card-body"><Empty>Select a module to configure recipients.</Empty></div></div>
         : <div className="row">
           {/* 2. Who is notified */}
           <div className="col-xl-8">
@@ -328,8 +327,8 @@ const EmailConfiguration = ({ country }) => {
               <div className="card-body">
                 <strong className="d-block mb-3">{!saved ? 'No configuration saved' : saved.enabled === false ? 'Configuration disabled' : 'Configuration active'}</strong>
                 <dl className="ec-summary mb-0">
-                  <dt>Supervisor</dt><dd>{saved?.supervisor?.email || '—'}</dd>
-                  <dt>Trace Agent</dt><dd>{saved?.traceAgent?.email || '—'}</dd>
+                  <dt>Supervisors</dt><dd>{emailsOf(saved, 'supervisor')}</dd>
+                  <dt>Trace Agents</dt><dd>{emailsOf(saved, 'traceAgent')}</dd>
                   <dt>CC</dt><dd>{list(saved?.cc)}</dd>
                   <dt>Last change</dt><dd className="mb-0">{saved?.revision ? `Revision ${saved.revision} · ${formatDate(saved.updatedAt)} by ${saved.updatedBy?.email || 'administrator'}` : '—'}</dd>
                 </dl>
@@ -345,11 +344,11 @@ const EmailConfiguration = ({ country }) => {
             <Tab eventKey="coverage" title={`Coverage${selectedModule ? ` · ${activeCount}/${coveredCompanies.length} active` : ''}`}>
               <p className="ec-hint">Companies using {selectedModule?.label || 'this module'} and who receives their notifications.</p>
               <div className="table-responsive">
-                <table className="table align-middle mb-0"><thead><tr><th>Company</th><th>Status</th><th>Supervisor</th><th>Trace Agent</th><th>CC</th></tr></thead><tbody>
+                <table className="table align-middle mb-0"><thead><tr><th>Company</th><th>Status</th><th>Supervisors</th><th>Trace Agents</th><th>CC</th></tr></thead><tbody>
                   {coveredCompanies.map((company) => {
                     const config = configFor(company.id);
                     const current = String(company.id) === String(companyId);
-                    return <tr key={company.id} className={current ? 'ec-current' : ''}><td className="fw-semibold">{company.name}</td><td><StatusPill config={config} /></td><td>{config?.supervisor?.email || '—'}</td><td>{config?.traceAgent?.email || '—'}</td><td>{list(config?.cc)}</td></tr>;
+                    return <tr key={company.id} className={current ? 'ec-current' : ''}><td className="fw-semibold">{company.name}</td><td><StatusPill config={config} /></td><td>{emailsOf(config, 'supervisor')}</td><td>{emailsOf(config, 'traceAgent')}</td><td>{list(config?.cc)}</td></tr>;
                   })}
                   {!coveredCompanies.length && <tr><td colSpan="5"><Empty>No companies for this module in {country}.</Empty></td></tr>}
                 </tbody></table>

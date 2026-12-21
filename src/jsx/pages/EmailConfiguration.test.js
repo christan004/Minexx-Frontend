@@ -10,35 +10,26 @@ const purchase = { key: 'purchase', label: 'Purchase Tracker', table: 'Purchase 
 
 beforeEach(() => { jest.clearAllMocks(); localStorage.setItem('_authUsr', JSON.stringify({ type: 'minexx' })); });
 
-test('switching companies changes module choices and adding a table opens its recipient form', async () => {
+test('switching companies changes module choices, with no Add module button', async () => {
   localStorage.setItem('_dash', '3ts');
   api.get.mockImplementation(async path => ({ data: path.endsWith('/catalog') ? {
     platform: '3ts', configurations: [], registered: [production, purchase],
     companies: [{ id: '4tk53shf', name: 'COMICVDE', modules: [production] }, { id: 'ce62et6r', name: 'BASEMIN', modules: [purchase] }],
-    tables: [{ table: survey.table, keyColumns: ['ID'], companyColumns: ['Company'] }],
+    tables: [],
   } : {} }));
-  api.post.mockResolvedValue({ data: { module: survey } });
   render(<EmailConfiguration country="DRC" />);
   await screen.findByText('2 companies in DRC');
-  expect(screen.queryByText('Workspace')).toBeNull();
   expect(api.get).toHaveBeenCalledWith('email-configurations/catalog', { params: { country: 'DRC', dashboard: '3ts' } });
   const modules = screen.getByLabelText('Module', {selector: '#notification-module'});
   expect(within(modules).queryByText('Purchase Tracker')).toBeNull();
   fireEvent.change(screen.getByLabelText('Company'), {target:{value:'ce62et6r'}});
   expect(within(modules).getByText('Purchase Tracker')).toBeTruthy();
   expect(within(modules).queryByText('Production')).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'Add module'}));
-  fireEvent.change(screen.getByLabelText('Module', {selector: '#add-company-module'}), {target:{value:''}});
-  fireEvent.change(screen.getByLabelText('Module name'), {target:{value:survey.label}});
-  fireEvent.change(screen.getByLabelText('Source table'), {target:{value:survey.table}});
-  fireEvent.click(screen.getByRole('button',{name:'Save module'}));
-  await screen.findByText('Recipients · BASEMIN · Field Survey');
-  expect(api.post).toHaveBeenCalledWith('email-configurations/catalog/modules', {
-    country:'DRC', dashboard:'3ts', companyId:'ce62et6r', label:survey.label, table:survey.table, idColumn:'ID', companyColumn:'Company',
-  });
+  expect(screen.queryByRole('button', {name:'Add module'})).toBeNull();
+  expect(screen.getByText('Recipients · BASEMIN · Purchase Tracker')).toBeTruthy();
 });
 
-test('an administrator can configure the Miner supervisor and Trace Agent for a mining company', async () => {
+test('an administrator can add several Supervisors and Trace Agents for a mining company', async () => {
   const miner = {key:'miner',label:'Miner',table:'Miners',idColumn:'ID'};
   api.get.mockImplementation(async path => ({data:path.endsWith('/catalog') ? {
     platform:'3ts',configurations:[],registered:[production,miner],tables:[],
@@ -48,13 +39,21 @@ test('an administrator can configure the Miner supervisor and Trace Agent for a 
   render(<EmailConfiguration country="DRC" />);
   await screen.findByText('1 company in DRC');
   fireEvent.change(screen.getByLabelText('Module', {selector:'#notification-module'}), {target:{value:'miner'}});
-  fireEvent.change(screen.getByLabelText('Supervisor Email', {selector:'#supervisor-email'}), {target:{value:'supervisor@example.org'}});
-  fireEvent.change(screen.getByLabelText('Responsible Trace Agent Email', {selector:'#trace-agent-email'}), {target:{value:'agent@example.org'}});
+  const addTo = (selector, label, email) => {
+    const field = screen.getByLabelText(label, {selector});
+    fireEvent.change(field, {target:{value:email}});
+    fireEvent.keyDown(field, {key:'Enter'});
+  };
+  addTo('#supervisor-email', 'Supervisor Emails', 'supervisor@example.org');
+  addTo('#supervisor-email', 'Supervisor Emails', 'Second.Supervisor@example.org');
+  addTo('#trace-agent-email', 'Responsible Trace Agent Emails', 'agent@example.org');
+  addTo('#trace-agent-email', 'Responsible Trace Agent Emails', 'agent2@example.org');
+  fireEvent.click(screen.getByRole('button', {name:'Remove agent2@example.org'}));
   fireEvent.click(screen.getByRole('button', {name:'Save configuration'}));
   await screen.findByText('Configuration active');
   expect(api.put).toHaveBeenCalledWith('email-configurations/company/miner/3ts/4tk53shf', expect.objectContaining({
-    supervisor:expect.objectContaining({email:'supervisor@example.org'}),
-    traceAgent:expect.objectContaining({email:'agent@example.org'}),
+    supervisors:[expect.objectContaining({email:'supervisor@example.org'}), expect.objectContaining({email:'second.supervisor@example.org'})],
+    traceAgents:[expect.objectContaining({email:'agent@example.org'})],
   }));
 });
 

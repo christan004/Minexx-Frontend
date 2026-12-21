@@ -28,3 +28,4 @@
 .email-config table { font-size: .85rem; }
 .email-config table th { font-size: .75rem; text-transform: uppercase; letter-spacing: .03em; color: #6c757d; font-weight: 600; white-space: nowrap; }
 .email-config tr.ec-current td { background: #f3f8ff; }
+.email-config .ec-chip .ec-avatar { width: 1.4rem; height: 1.4rem; font-size: .65rem; margin-left: -.45rem; }
