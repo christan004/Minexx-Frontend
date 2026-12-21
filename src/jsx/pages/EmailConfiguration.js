@@ -3,6 +3,7 @@ import { Button, Form, Pagination, Tab, Tabs } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import settingsApi from '../../services/ApprovalApi';
 import './EmailConfiguration.css';
+import { t, locale } from './EmailConfigurationTranslation';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const emptyForm = () => ({ supervisors: [], traceAgents: [], cc: [], enabled: true });
@@ -13,13 +14,13 @@ const peopleOf = (config, role) => {
 };
 const emailsOf = (config, role) => list(peopleOf(config, role).map((person) => person.email));
 const personLabel = (person) => (person?.name ? `${person.name} <${person.email}>` : person?.email || '');
-const formatDate = (value) => (value ? new Date(value).toLocaleString() : '—');
+const formatDate = (value) => (value ? new Date(value).toLocaleString(locale()) : '—');
 const list = (items) => (items || []).join(', ') || '—';
-const describeAssignment = (entry) => (entry ? `Supervisors: ${emailsOf(entry, 'supervisor')} · Trace Agents: ${emailsOf(entry, 'traceAgent')} · CC: ${list(entry.cc)}` : '—');
+const describeAssignment = (entry) => (entry ? t('Supervisors: {s} · Trace Agents: {t} · CC: {cc}', { s: emailsOf(entry, 'supervisor'), t: emailsOf(entry, 'traceAgent'), cc: list(entry.cc) }) : '—');
 const initials = (person) => (person.name || person.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
 
 const statusOf = (config) => (!config ? { tone: 'none', label: 'Not configured' } : config.enabled === false ? { tone: 'disabled', label: 'Disabled' } : { tone: 'active', label: 'Active' });
-const StatusPill = ({ config }) => { const status = statusOf(config); return <span className={`ec-status ${status.tone}`}>{status.label}</span>; };
+const StatusPill = ({ config }) => { const status = statusOf(config); return <span className={`ec-status ${status.tone}`}>{t(status.label)}</span>; };
 const DELIVERY_BADGE = { sent: 'bg-success', failed: 'bg-danger', pending: 'bg-warning text-dark', sending: 'bg-warning text-dark' };
 
 // A recipient list: search dashboard users as the administrator types and pick one, or type an address and
@@ -48,20 +49,20 @@ const PeoplePicker = ({ id, label, help, query, setQuery, people, disabled, onAd
   return <div className="ec-picker">
     <Form.Label htmlFor={id} className="fw-semibold">{label}</Form.Label>
     <div className="input-group">
-      <Form.Control id={id} type="text" autoComplete="off" value={query} disabled={disabled} placeholder="Search by name or email, or type an address"
+      <Form.Control id={id} type="text" autoComplete="off" value={query} disabled={disabled} placeholder={t('Search by name or email, or type an address')}
         onFocus={() => suggestions.length && setOpen(true)} onBlur={() => setOpen(false)} onChange={(event) => type(event.target.value)}
         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addTyped(); } }} />
-      <Button variant="outline-primary" disabled={disabled || !query.trim()} onClick={addTyped}>Add</Button>
+      <Button variant="outline-primary" disabled={disabled || !query.trim()} onClick={addTyped}>{t('Add')}</Button>
     </div>
     {open && suggestions.length > 0 && <div className="list-group shadow ec-suggestions">
       {suggestions.map((candidate) => <button type="button" key={candidate.uid} className="list-group-item list-group-item-action" onMouseDown={(event) => event.preventDefault()} onClick={() => add({ uid: candidate.uid, name: candidate.name, email: candidate.email })}>
         <strong>{candidate.name || candidate.email}</strong><span className="d-block small text-muted">{candidate.email}{candidate.company ? ` · ${candidate.company}` : ''}</span>
       </button>)}
     </div>}
-    {!people.length ? <span className="ec-hint d-block mt-2">Nobody added yet.</span>
+    {!people.length ? <span className="ec-hint d-block mt-2">{t('Nobody added yet.')}</span>
       : <div className="ec-chips mt-2">{people.map((person) => <span key={person.email} className="ec-chip" title={person.email}>
         <span className="ec-avatar">{initials(person)}</span>{personLabel(person)}
-        <button type="button" aria-label={`Remove ${person.email}`} disabled={disabled} onClick={() => onRemove(person.email)}>×</button>
+        <button type="button" aria-label={t('Remove {email}', { email: person.email })} disabled={disabled} onClick={() => onRemove(person.email)}>×</button>
       </span>)}</div>}
     {help && <Form.Text muted className="d-block">{help}</Form.Text>}
   </div>;
@@ -75,11 +76,11 @@ const TablePager = ({ total, page, pageSize, onPage, onPageSize }) => {
   const numbers = Array.from({ length: Math.min(5, pages) }, (_, index) => first + index);
   return <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
     <div className="d-flex align-items-center gap-2 ec-hint">
-      <Form.Label htmlFor="delivery-page-size" className="mb-0">Rows per page</Form.Label>
+      <Form.Label htmlFor="delivery-page-size" className="mb-0">{t('Rows per page')}</Form.Label>
       <Form.Select id="delivery-page-size" size="sm" style={{ width: 'auto' }} value={pageSize} onChange={(event) => onPageSize(Number(event.target.value))}>
         {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
       </Form.Select>
-      <span>{`Showing ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}`}</span>
+      <span>{t('Showing {from}–{to} of {total}', { from: (page - 1) * pageSize + 1, to: Math.min(page * pageSize, total), total })}</span>
     </div>
     {pages > 1 && <Pagination size="sm" className="mb-0">
       <Pagination.First disabled={page === 1} onClick={() => onPage(1)} />
@@ -99,8 +100,8 @@ const RecipientFields = ({ prefix, form, setForm, supervisorQuery, setSupervisor
   const roleHandlers = (field, title) => ({
     onAdd: (person) => {
       const email = String(person.email || '').trim().toLowerCase();
-      if (!EMAIL_PATTERN.test(email)) { toast.error(`Enter or select a valid ${title} email.`); return false; }
-      if (allEmails.includes(email)) { toast.error('This address is already in the configuration.'); return false; }
+      if (!EMAIL_PATTERN.test(email)) { toast.error(t(`Enter or select a valid ${title} email.`)); return false; }
+      if (allEmails.includes(email)) { toast.error(t('This address is already in the configuration.')); return false; }
       setForm((current) => ({ ...current, [field]: [...current[field], { ...person, email }] }));
       return true;
     },
@@ -108,26 +109,26 @@ const RecipientFields = ({ prefix, form, setForm, supervisorQuery, setSupervisor
   });
   const addCc = () => {
     const email = ccEntry.trim().toLowerCase();
-    if (!EMAIL_PATTERN.test(email)) { toast.error('Enter a valid CC email address.'); return; }
-    if (allEmails.includes(email)) { toast.error('This address is already in the configuration.'); return; }
+    if (!EMAIL_PATTERN.test(email)) { toast.error(t('Enter a valid CC email address.')); return; }
+    if (allEmails.includes(email)) { toast.error(t('This address is already in the configuration.')); return; }
     setForm((current) => ({ ...current, cc: [...current.cc, email] }));
     setCcEntry('');
   };
   return <div className="row g-4">
     <div className="col-md-6">
-      <PeoplePicker id={`${prefix}supervisor-email`} label="Supervisor Emails" help="Each Supervisor receives every new submission and can approve or disapprove it." query={supervisorQuery} setQuery={setSupervisorQuery} people={form.supervisors} disabled={saving} {...roleHandlers('supervisors', 'Supervisor')} />
+      <PeoplePicker id={`${prefix}supervisor-email`} label={t('Supervisor Emails')} help={t('Each Supervisor receives every new submission and can approve or disapprove it.')} query={supervisorQuery} setQuery={setSupervisorQuery} people={form.supervisors} disabled={saving} {...roleHandlers('supervisors', 'Supervisor')} />
     </div>
     <div className="col-md-6">
-      <PeoplePicker id={`${prefix}trace-agent-email`} label="Responsible Trace Agent Emails" help="Each Trace Agent receives the outcome when submitted data is approved or disapproved." query={traceAgentQuery} setQuery={setTraceAgentQuery} people={form.traceAgents} disabled={saving} {...roleHandlers('traceAgents', 'Trace Agent')} />
+      <PeoplePicker id={`${prefix}trace-agent-email`} label={t('Responsible Trace Agent Emails')} help={t('Each Trace Agent receives the outcome when submitted data is approved or disapproved.')} query={traceAgentQuery} setQuery={setTraceAgentQuery} people={form.traceAgents} disabled={saving} {...roleHandlers('traceAgents', 'Trace Agent')} />
     </div>
     <div className="col-12">
-      <Form.Label htmlFor={`${prefix}cc-email`} className="fw-semibold">CC Emails</Form.Label>
+      <Form.Label htmlFor={`${prefix}cc-email`} className="fw-semibold">{t('CC Emails')}</Form.Label>
       <div className="input-group mb-2" style={{ maxWidth: 520 }}>
         <Form.Control id={`${prefix}cc-email`} type="email" value={ccEntry} disabled={saving} placeholder="name@example.com" onChange={(event) => setCcEntry(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addCc(); } }} />
-        <Button variant="outline-primary" disabled={saving} onClick={addCc}>Add</Button>
+        <Button variant="outline-primary" disabled={saving} onClick={addCc}>{t('Add')}</Button>
       </div>
-      {!form.cc.length ? <span className="ec-hint">No CC recipients. Press Enter or Add to include an address.</span>
-        : <div className="ec-chips">{form.cc.map((email) => <span key={email} className="ec-chip">{email}<button type="button" aria-label={`Remove ${email}`} disabled={saving} onClick={() => setForm((current) => ({ ...current, cc: current.cc.filter((item) => item !== email) }))}>×</button></span>)}</div>}
+      {!form.cc.length ? <span className="ec-hint">{t('No CC recipients. Press Enter or Add to include an address.')}</span>
+        : <div className="ec-chips">{form.cc.map((email) => <span key={email} className="ec-chip">{email}<button type="button" aria-label={t('Remove {email}', { email })} disabled={saving} onClick={() => setForm((current) => ({ ...current, cc: current.cc.filter((item) => item !== email) }))}>×</button></span>)}</div>}
     </div>
   </div>;
 };
@@ -171,7 +172,7 @@ const EmailConfiguration = ({ country }) => {
     if (!isAdmin) return;
     setLoadingDeliveries(true);
     settingsApi.get('email-configurations/deliveries').then((response) => { setDeliveries(response.data.deliveries || []); setDeliveryPage(1); })
-      .catch((error) => toast.error(error.response?.data?.message || 'Unable to load email delivery history.'))
+      .catch((error) => toast.error(error.response?.data?.message || t('Unable to load email delivery history.')))
       .finally(() => setLoadingDeliveries(false));
   }, [isAdmin]);
 
@@ -187,7 +188,7 @@ const EmailConfiguration = ({ country }) => {
       setCompanyId(data.companies[0]?.id || '');
       setModuleKey(data.companies[0]?.modules[0]?.key || '');
     }).catch(error => {
-      if (active) toast.error(error.response?.data?.message || 'Unable to load company modules.');
+      if (active) toast.error(error.response?.data?.message || t('Unable to load company modules.'));
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [isAdmin, country, dashboard]);
@@ -215,16 +216,16 @@ const EmailConfiguration = ({ country }) => {
     let active = true;
     setLoadingAudit(true);
     settingsApi.get(`${configurationPath}/audit`).then((response) => { if (active) setAudit(response.data.audit || []); })
-      .catch((error) => { if (active) toast.error(error.response?.data?.message || 'Unable to load configuration history.'); })
+      .catch((error) => { if (active) toast.error(error.response?.data?.message || t('Unable to load configuration history.')); })
       .finally(() => { if (active) setLoadingAudit(false); });
     return () => { active = false; };
   }, [tab, configurationPath, companyId, moduleKey, platform, saved?.revision]);
 
   const save = async () => {
-    if (!selectedModule || !selectedCompany) { toast.error('Select a module and company.'); return; }
-    if (supervisorQuery.trim() || traceAgentQuery.trim()) { toast.error('Press Add to include the typed Supervisor or Trace Agent, or clear the field.'); return; }
-    if (!form.supervisors.length && !form.traceAgents.length) { toast.error('Add at least one Supervisor or Trace Agent.'); return; }
-    if (form.cc.some((email) => !EMAIL_PATTERN.test(email))) { toast.error('Remove invalid CC email addresses before saving.'); return; }
+    if (!selectedModule || !selectedCompany) { toast.error(t('Select a module and company.')); return; }
+    if (supervisorQuery.trim() || traceAgentQuery.trim()) { toast.error(t('Press Add to include the typed Supervisor or Trace Agent, or clear the field.')); return; }
+    if (!form.supervisors.length && !form.traceAgents.length) { toast.error(t('Add at least one Supervisor or Trace Agent.')); return; }
+    if (form.cc.some((email) => !EMAIL_PATTERN.test(email))) { toast.error(t('Remove invalid CC email addresses before saving.')); return; }
     setSaving(true);
     try {
       const response = await settingsApi.put(configurationPath, {
@@ -239,13 +240,13 @@ const EmailConfiguration = ({ country }) => {
       });
       const savedConfig = response.data.configuration;
       setConfigurations((current) => [...current.filter((item) => item.id !== `${moduleKey}__${platform}__${companyId}`), { ...savedConfig, id: `${moduleKey}__${platform}__${companyId}` }]);
-      toast.success('Company email configuration saved.');
-    } catch (error) { toast.error(error.response?.data?.message || 'Unable to save email configuration.'); }
+      toast.success(t('Company email configuration saved.'));
+    } catch (error) { toast.error(error.response?.data?.message || t('Unable to save email configuration.')); }
     finally { setSaving(false); }
   };
 
   const removeConfiguration = async () => {
-    if (!saved || !window.confirm(`Remove the ${selectedModule?.label} email configuration for ${selectedCompany?.name}?`)) return;
+    if (!saved || !window.confirm(t('Remove the {module} email configuration for {company}?', { module: selectedModule?.label, company: selectedCompany?.name }))) return;
     setSaving(true);
     try {
       await settingsApi.delete(configurationPath);
@@ -253,39 +254,39 @@ const EmailConfiguration = ({ country }) => {
       setForm(emptyForm());
       setSupervisorQuery('');
       setTraceAgentQuery('');
-      toast.success('Company email configuration removed.');
-    } catch (error) { toast.error(error.response?.data?.message || 'Unable to remove email configuration.'); }
+      toast.success(t('Company email configuration removed.'));
+    } catch (error) { toast.error(error.response?.data?.message || t('Unable to remove email configuration.')); }
     finally { setSaving(false); }
   };
 
-  if (!isAdmin) return <div className="alert alert-danger">Email Configuration is available to Minexx administrators only.</div>;
+  if (!isAdmin) return <div className="alert alert-danger">{t('Email Configuration is available to Minexx administrators only.')}</div>;
 
   return <div className="email-config">
-    <div className="row page-titles"><ol className="breadcrumb"><li className="breadcrumb-item">Settings</li><li className="breadcrumb-item active">Email Configuration</li></ol></div>
+    <div className="row page-titles"><ol className="breadcrumb"><li className="breadcrumb-item">{t('Settings')}</li><li className="breadcrumb-item active">{t('Email Configuration')}</li></ol></div>
 
     <div className="ec-header">
       <div>
-        <h2>Email Configuration</h2>
-        <p>Choose who is notified when a company submits a record for a module. The Supervisor receives new submissions to review; the Trace Agent receives the approval or disapproval of submitted data; CC recipients are copied on both.</p>
+        <h2>{t('Email Configuration')}</h2>
+        <p>{t('Choose who is notified when a company submits a record for a module. The Supervisor receives new submissions to review; the Trace Agent receives the approval or disapproval of submitted data; CC recipients are copied on both.')}</p>
       </div>
     </div>
 
-    {loading ? <div className="card"><div className="card-body"><Empty>Loading configurations…</Empty></div></div> : <>
+    {loading ? <div className="card"><div className="card-body"><Empty>{t('Loading configurations…')}</Empty></div></div> : <>
       {/* 1. What is being configured */}
       <div className="card">
         <div className="card-body">
           <div className="row g-3 align-items-end">
             <div className="col-md-5">
-              <Form.Label htmlFor="notification-company" className="fw-semibold">Company</Form.Label>
+              <Form.Label htmlFor="notification-company" className="fw-semibold">{t('Company')}</Form.Label>
               <Form.Select id="notification-company" aria-describedby="notification-company-count" disabled={saving || !companies.length} value={companyId} onChange={e => selectCompany(e.target.value)}>
                 {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </Form.Select>
-              <span id="notification-company-count" className="ec-hint">{`${companies.length} ${companies.length === 1 ? 'company' : 'companies'} in ${country}`}</span>
+              <span id="notification-company-count" className="ec-hint">{t(companies.length === 1 ? '{n} company in {country}' : '{n} companies in {country}', { n: companies.length, country })}</span>
             </div>
             <div className="col-md-4">
-              <Form.Label htmlFor="notification-module" className="fw-semibold">Module</Form.Label>
+              <Form.Label htmlFor="notification-module" className="fw-semibold">{t('Module')}</Form.Label>
               <Form.Select id="notification-module" value={moduleKey} disabled={saving || !modules.length} onChange={e => setModuleKey(e.target.value)}>
-                {!modules.length && <option value="">No assigned modules</option>}
+                {!modules.length && <option value="">{t('No assigned modules')}</option>}
                 {modules.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
               </Form.Select>
               <span className="ec-hint">&nbsp;</span>
@@ -294,27 +295,27 @@ const EmailConfiguration = ({ country }) => {
         </div>
       </div>
 
-      {!companies.length ? <div className="alert alert-info">No companies are available for {country} on this platform.</div>
-        : !selectedModule ? <div className="card"><div className="card-body"><Empty>Select a module to configure recipients.</Empty></div></div>
+      {!companies.length ? <div className="alert alert-info">{t('No companies are available for {country} on this platform.', { country })}</div>
+        : !selectedModule ? <div className="card"><div className="card-body"><Empty>{t('Select a module to configure recipients.')}</Empty></div></div>
         : <div className="row">
           {/* 2. Who is notified */}
           <div className="col-xl-8">
             <div className="card">
               <div className="card-header">
-                <h3>Recipients · {selectedCompany.name} · {selectedModule.label}</h3>
+                <h3>{t('Recipients · {company} · {module}', { company: selectedCompany.name, module: selectedModule.label })}</h3>
                 <StatusPill config={saved} />
               </div>
               <div className="card-body">
-                {!saved && <div className="alert alert-info py-2 small">No configuration saved: submissions for this company and module are kept for review, but no email is sent until a recipient is saved.</div>}
-                {saved?.enabled === false && <div className="alert alert-warning py-2 small">This configuration is disabled: no emails are sent for this company and module.</div>}
+                {!saved && <div className="alert alert-info py-2 small">{t('No configuration saved: submissions for this company and module are kept for review, but no email is sent until a recipient is saved.')}</div>}
+                {saved?.enabled === false && <div className="alert alert-warning py-2 small">{t('This configuration is disabled: no emails are sent for this company and module.')}</div>}
                 <RecipientFields prefix="" form={form} setForm={setForm} supervisorQuery={supervisorQuery} setSupervisorQuery={setSupervisorQuery}
                   traceAgentQuery={traceAgentQuery} setTraceAgentQuery={setTraceAgentQuery} ccEntry={ccEntry} setCcEntry={setCcEntry} saving={saving} />
               </div>
               <div className="card-footer">
-                <Form.Check type="switch" id="configuration-enabled" label="Send notifications for this company and module" checked={form.enabled} disabled={saving} onChange={(event) => setForm((current) => ({ ...current, enabled: event.target.checked }))} />
+                <Form.Check type="switch" id="configuration-enabled" label={t('Send notifications for this company and module')} checked={form.enabled} disabled={saving} onChange={(event) => setForm((current) => ({ ...current, enabled: event.target.checked }))} />
                 <div className="d-flex gap-2">
-                  {saved && <Button variant="outline-danger" onClick={removeConfiguration} disabled={saving}>Remove</Button>}
-                  <Button onClick={save} disabled={saving || !selectedCompany}>{saving ? 'Saving…' : 'Save configuration'}</Button>
+                  {saved && <Button variant="outline-danger" onClick={removeConfiguration} disabled={saving}>{t('Remove')}</Button>}
+                  <Button onClick={save} disabled={saving || !selectedCompany}>{saving ? t('Saving…') : t('Save configuration')}</Button>
                 </div>
               </div>
             </div>
@@ -323,14 +324,14 @@ const EmailConfiguration = ({ country }) => {
           {/* 3. Current state */}
           <div className="col-xl-4">
             <div className="card">
-              <div className="card-header"><h3>Saved configuration</h3></div>
+              <div className="card-header"><h3>{t('Saved configuration')}</h3></div>
               <div className="card-body">
-                <strong className="d-block mb-3">{!saved ? 'No configuration saved' : saved.enabled === false ? 'Configuration disabled' : 'Configuration active'}</strong>
+                <strong className="d-block mb-3">{t(!saved ? 'No configuration saved' : saved.enabled === false ? 'Configuration disabled' : 'Configuration active')}</strong>
                 <dl className="ec-summary mb-0">
-                  <dt>Supervisors</dt><dd>{emailsOf(saved, 'supervisor')}</dd>
-                  <dt>Trace Agents</dt><dd>{emailsOf(saved, 'traceAgent')}</dd>
+                  <dt>{t('Supervisors')}</dt><dd>{emailsOf(saved, 'supervisor')}</dd>
+                  <dt>{t('Trace Agents')}</dt><dd>{emailsOf(saved, 'traceAgent')}</dd>
                   <dt>CC</dt><dd>{list(saved?.cc)}</dd>
-                  <dt>Last change</dt><dd className="mb-0">{saved?.revision ? `Revision ${saved.revision} · ${formatDate(saved.updatedAt)} by ${saved.updatedBy?.email || 'administrator'}` : '—'}</dd>
+                  <dt>{t('Last change')}</dt><dd className="mb-0">{saved?.revision ? t('Revision {n} · {date} by {who}', { n: saved.revision, date: formatDate(saved.updatedAt), who: saved.updatedBy?.email || t('administrator') }) : '—'}</dd>
                 </dl>
               </div>
             </div>
@@ -341,30 +342,30 @@ const EmailConfiguration = ({ country }) => {
       <div className="card">
         <div className="card-body">
           <Tabs activeKey={tab} onSelect={(key) => setTab(key)} className="mb-3" id="email-config-tabs">
-            <Tab eventKey="coverage" title={`Coverage${selectedModule ? ` · ${activeCount}/${coveredCompanies.length} active` : ''}`}>
-              <p className="ec-hint">Companies using {selectedModule?.label || 'this module'} and who receives their notifications.</p>
+            <Tab eventKey="coverage" title={selectedModule ? t('Coverage · {active}/{total} active', { active: activeCount, total: coveredCompanies.length }) : t('Coverage')}>
+              <p className="ec-hint">{t('Companies using {module} and who receives their notifications.', { module: selectedModule?.label || t('this module') })}</p>
               <div className="table-responsive">
-                <table className="table align-middle mb-0"><thead><tr><th>Company</th><th>Status</th><th>Supervisors</th><th>Trace Agents</th><th>CC</th></tr></thead><tbody>
+                <table className="table align-middle mb-0"><thead><tr><th>{t('Company')}</th><th>{t('Status')}</th><th>{t('Supervisors')}</th><th>{t('Trace Agents')}</th><th>CC</th></tr></thead><tbody>
                   {coveredCompanies.map((company) => {
                     const config = configFor(company.id);
                     const current = String(company.id) === String(companyId);
                     return <tr key={company.id} className={current ? 'ec-current' : ''}><td className="fw-semibold">{company.name}</td><td><StatusPill config={config} /></td><td>{emailsOf(config, 'supervisor')}</td><td>{emailsOf(config, 'traceAgent')}</td><td>{list(config?.cc)}</td></tr>;
                   })}
-                  {!coveredCompanies.length && <tr><td colSpan="5"><Empty>No companies for this module in {country}.</Empty></td></tr>}
+                  {!coveredCompanies.length && <tr><td colSpan="5"><Empty>{t('No companies for this module in {country}.', { country })}</Empty></td></tr>}
                 </tbody></table>
               </div>
             </Tab>
-            <Tab eventKey="deliveries" title="Delivery log">
-              <p className="ec-hint">Recent notification emails and whether they were delivered.</p>
-              {loadingDeliveries ? <Empty>Loading email delivery history…</Empty> : !deliveries.length ? <Empty>No delivery events recorded.</Empty> : <div className="table-responsive"><table className="table align-middle mb-0"><thead><tr><th>Status</th><th>Module</th><th>Company</th><th>Event</th><th>Details</th><th>Updated</th></tr></thead><tbody>
-                {deliveryRows.map((entry) => <tr key={entry.id}><td><span className={`badge ${DELIVERY_BADGE[entry.status] || 'bg-secondary'}`}>{entry.status || 'unknown'}</span></td><td>{moduleLabel(entry.module)}</td><td>{entry.companyName || entry.companyId || '—'}</td><td className="text-break">{entry.eventId || '—'}</td><td className="text-break">{entry.reason || '—'}</td><td className="text-nowrap">{formatDate(entry.updatedAt || entry.sentAt)}</td></tr>)}
+            <Tab eventKey="deliveries" title={t('Delivery log')}>
+              <p className="ec-hint">{t('Recent notification emails and whether they were delivered.')}</p>
+              {loadingDeliveries ? <Empty>{t('Loading email delivery history…')}</Empty> : !deliveries.length ? <Empty>{t('No delivery events recorded.')}</Empty> : <div className="table-responsive"><table className="table align-middle mb-0"><thead><tr><th>{t('Status')}</th><th>{t('Module')}</th><th>{t('Company')}</th><th>{t('Event')}</th><th>{t('Details')}</th><th>{t('Updated')}</th></tr></thead><tbody>
+                {deliveryRows.map((entry) => <tr key={entry.id}><td><span className={`badge ${DELIVERY_BADGE[entry.status] || 'bg-secondary'}`}>{t(entry.status || 'unknown')}</span></td><td>{moduleLabel(entry.module)}</td><td>{entry.companyName || entry.companyId || '—'}</td><td className="text-break">{entry.eventId || '—'}</td><td className="text-break">{entry.reason || '—'}</td><td className="text-nowrap">{formatDate(entry.updatedAt || entry.sentAt)}</td></tr>)}
               </tbody></table></div>}
               {!loadingDeliveries && deliveries.length > 0 && <TablePager total={deliveries.length} page={deliveryPage} pageSize={deliveryPageSize} onPage={setDeliveryPage} onPageSize={(size) => { setDeliveryPageSize(size); setDeliveryPage(1); }} />}
             </Tab>
-            <Tab eventKey="history" title="Change history" disabled={!selectedModule}>
-              <p className="ec-hint">Changes to the {selectedModule?.label} recipients of {selectedCompany?.name}.</p>
-              {loadingAudit ? <Empty>Loading configuration history…</Empty> : !audit.length ? <Empty>No configuration changes recorded.</Empty> : <div className="table-responsive"><table className="table align-middle mb-0"><thead><tr><th>Action</th><th>Previous assignments</th><th>New assignments</th><th>Changed by</th><th>When</th></tr></thead><tbody>
-                {audit.map((entry) => <tr key={entry.id}><td className="text-nowrap">{entry.action} · rev {entry.revision}</td><td>{describeAssignment(entry.previous)}</td><td>{describeAssignment(entry.next)}</td><td>{entry.actor?.email || 'administrator'}</td><td className="text-nowrap">{formatDate(entry.createdAt)}</td></tr>)}
+            <Tab eventKey="history" title={t('Change history')} disabled={!selectedModule}>
+              <p className="ec-hint">{t('Changes to the {module} recipients of {company}.', { module: selectedModule?.label, company: selectedCompany?.name })}</p>
+              {loadingAudit ? <Empty>{t('Loading configuration history…')}</Empty> : !audit.length ? <Empty>{t('No configuration changes recorded.')}</Empty> : <div className="table-responsive"><table className="table align-middle mb-0"><thead><tr><th>{t('Action')}</th><th>{t('Previous assignments')}</th><th>{t('New assignments')}</th><th>{t('Changed by')}</th><th>{t('When')}</th></tr></thead><tbody>
+                {audit.map((entry) => <tr key={entry.id}><td className="text-nowrap">{t(entry.action)} · rev {entry.revision}</td><td>{describeAssignment(entry.previous)}</td><td>{describeAssignment(entry.next)}</td><td>{entry.actor?.email || t('administrator')}</td><td className="text-nowrap">{formatDate(entry.createdAt)}</td></tr>)}
               </tbody></table></div>}
             </Tab>
           </Tabs>

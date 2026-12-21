@@ -74,3 +74,21 @@ test('the delivery log shows ten deliveries per page and moves between pages', a
   fireEvent.change(screen.getByLabelText('Rows per page'), {target:{value:'25'}});
   expect(screen.getByText('Showing 1–23 of 23')).toBeTruthy();
 });
+
+test('the page is in French when French is the selected language', async () => {
+  localStorage.setItem('_lang', 'fr');
+  api.get.mockImplementation(async path => ({data: path.endsWith('/catalog') ? {
+    platform:'3ts', configurations:[], registered:[production], tables:[],
+    companies:[{id:'4tk53shf', name:'COMICVDE', modules:[production]}],
+  } : {}}));
+  try {
+    render(<EmailConfiguration country="DRC" />);
+    expect(await screen.findByText('1 entreprise en DRC')).toBeTruthy();
+    expect(screen.getByRole('heading', {name:'Configuration des e-mails'})).toBeTruthy();
+    expect(screen.getByLabelText('E-mails des superviseurs')).toBeTruthy();
+    expect(screen.getByLabelText('E-mails des agents de traçabilité responsables')).toBeTruthy();
+    expect(screen.getByRole('button', {name:'Enregistrer la configuration'})).toBeTruthy();
+    expect(screen.getByRole('tab', {name:'Journal des envois'})).toBeTruthy();
+    expect(screen.queryByText('Save configuration')).toBeNull();
+  } finally { localStorage.removeItem('_lang'); }
+});

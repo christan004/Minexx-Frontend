@@ -65,6 +65,7 @@ const menuTranslations = {
     "Shipped Report": "Rapport d'expédition",
     Approvals: "Approbations",
     "Odoo Logs": "Journaux Odoo",
+    "Email Configuration": "Configuration des e-mails",
   }
 };
 
