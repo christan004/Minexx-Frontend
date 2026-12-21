@@ -161,6 +161,7 @@ import Assessment from "./pages/InnerPages/Assessment";
 import AssessmentDocumentSigning from "./pages/Events/AssessmentDocumentSigning";
 import EmailConfiguration from "./pages/EmailConfiguration";
 import ApprovalWorkflow from "./pages/ApprovalWorkflow";
+import OdooLogs from "./pages/OdooLogs";
 import PurchaseWrapper from "./pages/PurchaseWrapper";
 
 import Minersts from "./pages/3Miners";
@@ -260,6 +261,7 @@ const Markup = (props) => {
 	  { url: 'assessment-document-signing/:assessmentId', component: <AssessmentDocumentSigning key={language} language={language}/> },
 	  { url: 'emailconfig', component: <EmailConfiguration key={country + language} country={country}/> },
 	  { url: 'approval-workflow', component: <ApprovalWorkflow key={country + language} country={country}/> },
+	  { url: 'odoo-logs', component: <OdooLogs key={country + language}/> },
 	  { url: 'assessments', component: <Assessments/> },
 	  { url: 'villages', component: <Villages/> },
 	  { url: 'miners', component: <Miners/> },

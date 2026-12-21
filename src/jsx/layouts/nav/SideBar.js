@@ -64,6 +64,7 @@ const menuTranslations = {
     "Kyc Summary": "Résumé KYC",
     "Shipped Report": "Rapport d'expédition",
     Approvals: "Approbations",
+    "Odoo Logs": "Journaux Odoo",
   }
 };
 
@@ -138,7 +139,8 @@ const SideBar = ({ language, country }) => {
   // Approvals: only users with the supervisor role, with the number of records waiting as a badge.
   const supervisorUser = isSupervisor(user);
   if (!supervisorUser) {
-    menu = menu.filter((item) => item.to !== 'approval-workflow');
+    // Odoo Logs: supervisors only, like Approvals.
+    menu = menu.filter((item) => item.to !== 'approval-workflow' && item.to !== 'odoo-logs');
   } else if (approvalCount > 0) {
     menu = menu.map((item) => (item.to === 'approval-workflow' ? { ...item, update: String(approvalCount) } : item));
   }

@@ -1,0 +1,32 @@
+/* Odoo Logs: uses the Approvals theme tokens (ApprovalWorkflow.css, .aw-page). */
+.ol-page .ol-title { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
+.ol-page .ol-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ol-page .ol-tile { display: flex; flex-direction: column; align-items: flex-start; padding: 14px 16px; border-radius: 10px; text-align: left;
+  background: var(--aw-panel); border: 1px solid var(--aw-border); color: var(--aw-text); box-shadow: var(--aw-shadow); cursor: pointer; }
+.ol-page .ol-tile-static { cursor: default; }
+.ol-page .ol-tile-value { font-size: 26px; font-weight: 700; line-height: 1.1; }
+.ol-page .ol-tile-label { font-size: 13px; color: var(--aw-muted); margin-top: 4px; }
+.ol-page .ol-tile-ok .ol-tile-value { color: var(--aw-ok); }
+.ol-page .ol-tile-bad .ol-tile-value { color: var(--aw-bad); }
+.ol-page .ol-tile-warn .ol-tile-value { color: var(--aw-warn); }
+.ol-page .ol-tile-active { border-color: var(--aw-accent); box-shadow: 0 0 0 2px var(--aw-accent-line); }
+.ol-page .ol-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ol-page .ol-filters .form-select { width: auto; min-width: 150px; }
+.ol-page .ol-search { flex: 1 1 240px; min-width: 200px; }
+.ol-page .ol-date { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--aw-muted); }
+.ol-page .ol-date .form-control { width: auto; }
+.ol-page .ol-table { color: var(--aw-text); font-size: 13px; }
+.ol-page .ol-table th { color: var(--aw-muted); font-weight: 600; white-space: nowrap; border-color: var(--aw-border); background: var(--aw-panel-alt); }
+.ol-page .ol-table td { vertical-align: top; border-color: var(--aw-border); }
+.ol-page .ol-row-failed td:first-child { box-shadow: inset 3px 0 0 var(--aw-bad-fill); }
+.ol-page .ol-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; text-transform: capitalize; border: 1px solid transparent; }
+.ol-page .ol-sent { color: var(--aw-ok); background: var(--aw-ok-soft); border-color: var(--aw-ok-line); }
+.ol-page .ol-failed { color: var(--aw-bad); background: var(--aw-bad-soft); border-color: var(--aw-bad-line); }
+.ol-page .ol-pending, .ol-page .ol-running { color: var(--aw-warn); background: var(--aw-warn-soft); border-color: var(--aw-warn-line); }
+.ol-page .ol-skipped { color: var(--aw-muted); background: var(--aw-panel-alt); border-color: var(--aw-border); }
+.ol-page .ol-reason { max-width: 360px; }
+.ol-page .ol-reason code { color: var(--aw-bad); font-size: 12px; }
+.ol-page .ol-link { background: none; border: 0; padding: 0; color: var(--aw-accent-ink); font-size: 12px; cursor: pointer; }
+.ol-page .ol-message { margin-top: 4px; padding: 6px 8px; border-radius: 6px; background: var(--aw-panel-alt); border: 1px solid var(--aw-border);
+  font-family: monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.ol-page .ol-pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

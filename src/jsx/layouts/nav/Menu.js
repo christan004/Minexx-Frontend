@@ -11,6 +11,11 @@ export const RootMenu = [
         iconStyle: <i className="flaticon-381-success-2"></i>,
         to: 'approval-workflow',
     },
+    {
+        title:'Odoo Logs',
+        iconStyle: <i className="flaticon-381-notepad"></i>,
+        to: 'odoo-logs',
+    },
      {
         title:'Purchase',
         iconStyle: <i className="flaticon-381-list"></i>,
@@ -147,6 +152,11 @@ export const RegulatorMenu = [
         title:'Approvals',
         iconStyle: <i className="flaticon-381-success-2"></i>,
         to: 'approval-workflow',
+    },
+    {
+        title:'Odoo Logs',
+        iconStyle: <i className="flaticon-381-notepad"></i>,
+        to: 'odoo-logs',
     },
      {
         title:'Purchase',
@@ -353,6 +363,11 @@ export const IMenu = [
         iconStyle: <i className="flaticon-381-success-2"></i>,
         to: 'approval-workflow',
     },
+    {
+        title:'Odoo Logs',
+        iconStyle: <i className="flaticon-381-notepad"></i>,
+        to: 'odoo-logs',
+    },
      {
         title:'Purchase',
         iconStyle: <i className="flaticon-381-list"></i>,
@@ -477,6 +492,11 @@ export const TogoMenu = [
         title:'Approvals',
         iconStyle: <i className="flaticon-381-success-2"></i>,
         to: 'approval-workflow',
+    },
+    {
+        title:'Odoo Logs',
+        iconStyle: <i className="flaticon-381-notepad"></i>,
+        to: 'odoo-logs',
     },
     {
         title:'Purchase',
