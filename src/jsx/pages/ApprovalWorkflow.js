@@ -186,28 +186,29 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
 
   const removePending = settle;
 
-  const commitApprove = useCallback(async (row) => {
+  // Sends a decision that has waited out its Undo window. The server saves it and emails in the background.
+  const commitDecision = useCallback(async (row, decision = 'approve', reason = '') => {
     try {
-      const { data } = await api.patch(`approval-workflow/${platform}/${row.module}/${encodeURIComponent(row.record_id)}/decision`, { decision: 'approve', reason: '' });
+      const { data } = await api.patch(`approval-workflow/${platform}/${row.module}/${encodeURIComponent(row.record_id)}/decision`, { decision, reason });
       if (!mounted.current) return;
       settle([row]);
       showDecisionResult(data.workflow?.status, data.notification);
     } catch (error) {
-      if (mounted.current) toast.error(`${refOf(row)}: ${errorText(error, 'Unable to approve.')}`);
+      if (mounted.current) toast.error(`${refOf(row)}: ${errorText(error, decision === 'reject' ? 'Unable to disapprove.' : 'Unable to approve.')}`);
     } finally {
       if (mounted.current) setQueued((q) => { const next = { ...q }; delete next[keyOf(row)]; return next; });
     }
   }, [platform, settle]);
 
-  // An approval waiting for Undo is still sent if the page closes first.
+  // A decision waiting for Undo is still sent if the page closes first.
   useEffect(() => {
     mounted.current = true;
     const waiting = timers.current;
     return () => {
       mounted.current = false;
-      Object.values(waiting).forEach(({ timer, row }) => { clearTimeout(timer); commitApprove(row); });
+      Object.values(waiting).forEach(({ timer, row, decision, reason }) => { clearTimeout(timer); commitDecision(row, decision, reason); });
     };
-  }, [commitApprove]);
+  }, [commitDecision]);
 
   const companyById = useMemo(() => new Map(companies.map((c) => [c.id, c])), [companies]);
   const listedGroups = useMemo(() => inCatalog(groups, companies), [groups, companies]);
@@ -287,34 +288,31 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
     if (next) openRow(next); else closePanel();
   };
 
-  const approve = (row) => {
+  // Approve and disapprove both hide the row at once and send the decision after the Undo window.
+  const queueDecision = (row, decision, reason = '') => {
     const key = keyOf(row);
     setQueued((q) => ({ ...q, [key]: row }));
     setChecked((c) => { const next = { ...c }; delete next[key]; return next; });
     openNext([row]);
-    const timer = setTimeout(() => { delete timers.current[key]; commitApprove(row); }, UNDO_MS);
-    timers.current[key] = { timer, row };
+    const timer = setTimeout(() => { delete timers.current[key]; commitDecision(row, decision, reason); }, UNDO_MS);
+    timers.current[key] = { timer, row, decision, reason };
     const undo = () => {
       clearTimeout(timers.current[key]?.timer);
       delete timers.current[key];
       setQueued((q) => { const next = { ...q }; delete next[key]; return next; });
       toast.dismiss(key);
     };
-    toast.info(<UndoToast text={tr('Approving {ref}…', { ref: refOf(row) })} onUndo={undo} />, { toastId: key, autoClose: UNDO_MS });
+    const text = decision === 'reject' ? tr('Disapproving {ref}…', { ref: refOf(row) }) : tr('Approving {ref}…', { ref: refOf(row) });
+    toast.info(<UndoToast text={text} onUndo={undo} />, { toastId: key, autoClose: UNDO_MS });
   };
 
-  const reject = async () => {
+  const approve = (row) => queueDecision(row, 'approve');
+
+  const reject = () => {
     const row = rejecting;
     if (!row || !reason.trim()) return;
-    setBusy('reject');
-    try {
-      const { data } = await api.patch(`approval-workflow/${platform}/${row.module}/${encodeURIComponent(row.record_id)}/decision`, { decision: 'reject', reason: reason.trim() });
-      showDecisionResult(data.workflow?.status, data.notification);
-      removePending([row]);
-      setRejecting(null);
-      openNext([row]);
-    } catch (error) { toast.error(errorText(error, 'Unable to save the decision.')); }
-    finally { setBusy(null); }
+    setRejecting(null);
+    queueDecision(row, 'reject', reason.trim());
   };
 
   const approveSelected = async () => {
@@ -510,7 +508,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
       </ReviewPanel>}
     </div>}
 
-    <Modal show={!!rejecting} onHide={() => busy !== 'reject' && setRejecting(null)} centered contentClassName="aw-modal">
+    <Modal show={!!rejecting} onHide={() => setRejecting(null)} centered contentClassName="aw-modal">
       <Modal.Header closeButton><Modal.Title as="h5">{tr('Disapprove {ref}?', { ref: refOf(rejecting) })}</Modal.Title></Modal.Header>
       <Modal.Body>
         <p>{tr('The reason goes to the Trace Agent in the Not Approved email, with the steps to correct and resubmit.')}</p>
@@ -518,8 +516,8 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
         <Form.Group><Form.Label htmlFor="aw-reason">{tr('Reason (required)')}</Form.Label><Form.Control id="aw-reason" as="textarea" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} /></Form.Group>
       </Modal.Body>
       <Modal.Footer>
-        <Button variant="" className="aw-btn aw-btn-ghost" disabled={busy === 'reject'} onClick={() => setRejecting(null)}>{tr('Cancel')}</Button>
-        <Button variant="" className="aw-btn aw-btn-danger" disabled={!reason.trim() || busy === 'reject'} onClick={reject}><BusyLabel busy={busy === 'reject'} busyText={tr('Disapproving…')}>{tr('Disapprove and notify')}</BusyLabel></Button>
+        <Button variant="" className="aw-btn aw-btn-ghost" onClick={() => setRejecting(null)}>{tr('Cancel')}</Button>
+        <Button variant="" className="aw-btn aw-btn-danger" disabled={!reason.trim()} onClick={reject}>{tr('Disapprove and notify')}</Button>
       </Modal.Footer>
     </Modal>
 

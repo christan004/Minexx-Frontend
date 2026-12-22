@@ -159,19 +159,41 @@ test('the review panel shows the module table fields, with concession names', as
   expect(within(panel).getByText('Not uploaded')).toBeTruthy();
 });
 
-test('disapproving needs a reason, which is sent with the decision', async () => {
-  mockApi();
-  await renderPage();
-  await chooseCompany('c1', 'P-1');
-  fireEvent.click(screen.getByRole('button', { name: 'Disapprove P-1' }));
-  const confirm = await screen.findByRole('button', { name: 'Disapprove and notify' });
-  expect(confirm.disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: '+ Photo unclear' }));
-  expect(confirm.disabled).toBe(false);
-  await act(async () => { fireEvent.click(confirm); });
-  expect(api.patch).toHaveBeenCalledWith('approval-workflow/3ts/purchase/P-1/decision', { decision: 'reject', reason: 'Photo unclear.' });
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull());
-  expect(screen.getByRole('tab', { name: 'Purchases 0' })).toBeTruthy();
+test('disapproving needs a reason; the dialog closes at once and the decision is sent after the undo window', async () => {
+  jest.useFakeTimers();
+  try {
+    mockApi();
+    await renderPage();
+    await chooseCompany('c1', 'P-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Disapprove P-1' }));
+    const confirm = await screen.findByRole('button', { name: 'Disapprove and notify' });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '+ Photo unclear' }));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Disapprove and notify' })).toBeNull());
+    expect(screen.queryByRole('button', { name: 'P-1' })).toBeNull();
+    expect(api.patch).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(UNDO_MS + 100); });
+    expect(api.patch).toHaveBeenCalledWith('approval-workflow/3ts/purchase/P-1/decision', { decision: 'reject', reason: 'Photo unclear.' });
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Purchases 0' })).toBeTruthy());
+  } finally { jest.useRealTimers(); }
+});
+
+test('undo cancels a disapproval', async () => {
+  jest.useFakeTimers();
+  try {
+    mockApi();
+    await renderPage();
+    await chooseCompany('c1', 'P-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Disapprove P-1' }));
+    fireEvent.click(await screen.findByRole('button', { name: '+ Photo unclear' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disapprove and notify' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await act(async () => { jest.advanceTimersByTime(UNDO_MS + 100); });
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'P-1' })).toBeTruthy();
+  } finally { jest.useRealTimers(); }
 });
 
 test('approve waits for the undo window, and undo cancels it', async () => {

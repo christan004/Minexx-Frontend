@@ -102,6 +102,7 @@ const fr = {
   'Select {ref}': 'Sélectionner {ref}',
   'Open export review': 'Ouvrir la revue de l’export',
   'Approving {ref}…': 'Approbation de {ref}…',
+  'Disapproving {ref}…': 'Désapprobation de {ref}…',
   'Undo': 'Annuler',
   'Record review': 'Examen du dossier',
   'Close review panel': 'Fermer le panneau d’examen',

@@ -144,7 +144,7 @@ export default function ExportApproval({ platform = '3ts', row, companyName, onC
       const { data } = await api.patch(reviewPath, { item: item.key, version: item.version, decision, reason });
       setReview(data);
       toast.success(decision === 'approve' ? tr('{item} approved.', { item: tr(item.label) }) : tr('{item} disapproved.', { item: tr(item.label) }));
-      if (data.notification && !data.notification.sent) toast.warn(tr('Check Email Delivery Monitoring for the notification result.'));
+      if (data.notification && !data.notification.sent && !data.notification.queued) toast.warn(tr('Check Email Delivery Monitoring for the notification result.'));
       if (data.overall !== 'Pending Approval') onSettled?.(row, data.overall);
       return true;
     } catch (error) {

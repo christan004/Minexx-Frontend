@@ -8,6 +8,8 @@ import RecordEditButton from '../components/SupervisorEdit';
 export function showDecisionResult(status, notification) {
     if (notification?.sent) {
         toast.success(`Decision saved: ${status}. Notification sent.`);
+    } else if (notification?.queued) {
+        toast.success(`Decision saved: ${status}. The notification email is being sent.`);
     } else {
         const detail = notification?.reason === 'missing_configuration'
             ? 'Check the company’s Trace Agent email configuration.'

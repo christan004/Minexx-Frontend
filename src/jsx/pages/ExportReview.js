@@ -23,7 +23,7 @@ export function useExportReview(reference) {
       const {data}=await api.patch(path,{item:item.key,version:item.version,decision,reason});
       setReview(data);
       toast.success('Decision saved.');
-      if(data.notification && !data.notification.sent)toast.warn('Check Email Delivery Monitoring for the notification result.');
+      if(data.notification && !data.notification.sent && !data.notification.queued)toast.warn('Check Email Delivery Monitoring for the notification result.');
       return true;
     }catch(e){
       toast.error(e.response?.data?.message||'Unable to save decision.');
