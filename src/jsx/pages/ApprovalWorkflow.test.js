@@ -329,3 +329,18 @@ test('the Export Documents module has no tab, column or count on Approvals', asy
   await chooseCompany('c2', 'PR-1');
   expect(tabNames()).toEqual(['Production 1']);
 });
+
+test('a loading skeleton shows until the companies and counts arrive', async () => {
+  let finish;
+  mockApi();
+  const real = api.get.getMockImplementation();
+  api.get.mockImplementation((path, options) => (path === 'approval-workflow/companies' ? new Promise((resolve) => { finish = resolve; }) : real(path, options)));
+  const { container } = render(<ApprovalWorkflow country="DRC" />);
+  expect(await screen.findByText('Loading the approvals…')).toBeInTheDocument();
+  expect(container.querySelectorAll('.aw-skeleton-row').length).toBe(5);
+  expect(container.querySelectorAll('.aw-stat-n .aw-bone').length).toBeGreaterThan(0);
+  await act(async () => { finish({ data: { platform: '3ts', companies } }); });
+  await screen.findByText('Pending by company and module');
+  expect(screen.queryByText('Loading the approvals…')).toBeNull();
+  expect(container.querySelectorAll('.aw-skeleton-row').length).toBe(0);
+});

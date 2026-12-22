@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Form, Modal, Spinner } from 'react-bootstrap';
+import { Button, Form, Modal } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import api from '../../services/ApprovalApi';
 import { isSupervisor, mayReviewModule } from '../../services/reviewAccess';
@@ -35,6 +35,27 @@ const Card = ({ title, subtitle, icon, children, className = '' }) => <section c
   {title && <div className="card-header aw-card-header"><div className="aw-head">{icon && <span className="aw-chip"><Icon path={icon} size={16} /></span>}<div><h4 className="card-title">{title}</h4>{subtitle && <p className="aw-muted mb-0 mt-1">{subtitle}</p>}</div></div></div>}
   {children}
 </section>;
+
+// Loading skeletons: grey shapes where the numbers, rows and fields will appear (same look as the
+// Email Configuration and Odoo Logs pages). Screen readers hear the loading text instead.
+const Bone = ({ w = '100%', h = '.85rem', className = '' }) => <span className={`aw-bone ${className}`} style={{ width: w, height: h }} />;
+const SkeletonTable = ({ label, cols = 5, rows = 6, first = 'aw-check' }) => <div className="table-responsive" role="status" aria-busy="true">
+  <span className="visually-hidden">{label}</span>
+  <table className="table aw-table mb-0" aria-hidden="true">
+    <thead><tr>{Array.from({ length: cols }, (_, c) => <th key={c} className={c === 0 && first ? first : ''}><Bone w={c === 0 && first ? '1rem' : '60%'} h=".7rem" /></th>)}</tr></thead>
+    <tbody>{Array.from({ length: rows }, (_, r) => <tr key={r} className="aw-skeleton-row">{Array.from({ length: cols }, (_, c) => <td key={c} className={c === 0 && first ? first : ''}>
+      <Bone w={c === 0 && first ? '1rem' : `${50 + ((r * 7 + c * 13) % 45)}%`} h={c === 0 && first ? '1rem' : '.85rem'} />
+    </td>)}</tr>)}</tbody>
+  </table>
+</div>;
+const PanelSkeleton = ({ label }) => <div role="status" aria-busy="true">
+  <span className="visually-hidden">{label}</span>
+  <div aria-hidden="true">
+    <Bone w="7rem" h="1.4rem" className="aw-bone-pill mb-3" />
+    {Array.from({ length: 7 }, (_, i) => <div key={i} className="mb-3"><Bone w="35%" h=".65rem" className="mb-1" /><Bone w={`${55 + ((i * 17) % 40)}%`} /></div>)}
+    <div className="d-flex gap-2 mt-4"><Bone w="6rem" h="2.2rem" /><Bone w="7rem" h="2.2rem" /></div>
+  </div>
+</div>;
 
 const Icon = ({ path, size = 18 }) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>;
 const CHECK = 'M5 12l5 5L20 7';
@@ -369,7 +390,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
       <div className="aw-stats">
         {stats.map((s) => <div key={s.label} className="card aw-stat">
           <span className={`aw-stat-icon ${s.tone}`}><Icon path={s.icon} size={22} /></span>
-          <div><div className="aw-stat-n">{loading ? '…' : s.n}</div><div className="aw-muted">{tr(s.label)}</div></div>
+          <div><div className="aw-stat-n">{loading ? <Bone w="2.4rem" h="1.6rem" /> : s.n}</div><div className="aw-muted">{tr(s.label)}</div></div>
         </div>)}
       </div>
 
@@ -387,7 +408,10 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
         {companiesFailed && !loading && <div className="aw-note d-flex align-items-center justify-content-between gap-3">{tr('Could not load the companies from Email Configuration.')}<Button size="sm" variant="" className="aw-btn aw-btn-outline" onClick={load}>{tr('Try again')}</Button></div>}
       </Card>
 
-      {loading && <div className="text-center py-5"><Spinner animation="border" /></div>}
+      {loading && <section className="card aw-card">
+        <div className="card-header aw-card-header" aria-hidden="true"><div className="aw-head"><Bone w="2rem" h="2rem" /><div style={{ flex: 1 }}><Bone w="16rem" h="1rem" className="mb-2" /><Bone w="24rem" h=".7rem" /></div></div></div>
+        <SkeletonTable label={tr('Loading the approvals…')} cols={6} rows={5} first={null} />
+      </section>}
 
       {!loading && !company && !companiesFailed && <Card icon={GRID} title={tr('Pending by company and module')} subtitle={tr('Click a number to open that list. An empty cell means the module is not assigned to that company.')}>
         {!companies.length
@@ -421,7 +445,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
             <span className="aw-muted">{tr('Oldest first')}</span>
           </div>
           {pageLoading && !rows.length
-            ? <div className="text-center py-5"><Spinner animation="border" /></div>
+            ? <SkeletonTable label={tr('Loading records…')} cols={7} rows={6} />
             : !rows.length
             ? <div className="aw-empty"><span className="aw-empty-icon"><Icon path={CHECK} size={26} /></span><strong>{tr('All caught up')}</strong><p className="aw-muted mb-0">{tr('Nothing waiting for {where}.', { where: company.name + moduleName })}</p></div>
             : <div className="table-responsive"><table className="table aw-table mb-0">
@@ -465,7 +489,7 @@ export default function ApprovalWorkflow({ country = localStorage.getItem('_coun
 
     {view === 'mine' && !(selected && isExport(selected)) && <div className="aw-split">
       <Card className="aw-main" icon={LIST} title={tr('My submissions')} subtitle={tr('Records you submitted, or that you correct as Trace Agent.')}>
-        {mineLoading && !mineLoaded ? <div className="text-center py-5"><Spinner animation="border" /></div>
+        {mineLoading && !mineLoaded ? <SkeletonTable label={tr('Loading your submissions…')} cols={5} rows={6} first={null} />
           : !mine.length ? <div className="aw-empty"><strong>{tr('No submissions found')}</strong></div>
           : <div className="table-responsive"><table className="table aw-table mb-0">
             <thead><tr><th>{tr('Reference')}</th><th>{tr('Module')}</th><th>{tr('Company')}</th><th>{tr('Status')}</th><th>{tr('Submitted on')}</th></tr></thead>
@@ -530,7 +554,7 @@ function StoredFile({ platform, row, file }) {
   const href = state.url || state.driveUrl;
   let body;
   if (!file.value) body = <span className="aw-muted">{tr('Not uploaded')}</span>;
-  else if (state.loading) body = <Spinner animation="border" size="sm" />;
+  else if (state.loading) body = <div role="status"><span className="visually-hidden">{tr('Loading the file…')}</span><Bone h="96px" className="aw-bone-thumb" /></div>;
   else if (state.error) body = <span className="aw-muted">{tr('Could not load the file')}</span>;
   else if (state.url && file.kind === 'image') body = <a href={state.url} target="_blank" rel="noreferrer"><img src={state.url} alt={file.name} className="aw-thumb" /></a>;
   else if (href) body = <a href={href} target="_blank" rel="noreferrer">{tr('Open document')}</a>;
@@ -551,7 +575,7 @@ function ReviewPanel({ platform, row, detail, form, loading, companyName, canDec
       <button type="button" className="aw-icon" aria-label={tr('Close review panel')} onClick={onClose}><Icon path={CROSS} size={16} /></button>
     </div>
     <div className="card-body">
-      {loading && <div className="text-center py-4"><Spinner animation="border" size="sm" /></div>}
+      {loading && <PanelSkeleton label={tr('Loading the record…')} />}
       {!loading && detail && <>
         <div className="mb-3"><span className={`aw-status ${statusClass(detail.workflow?.status)}`}>{tr(detail.workflow?.status)}</span></div>
         {detail.workflow?.rejection_reason && <div className="alert alert-warning aw-pre">{detail.workflow.rejection_reason}</div>}

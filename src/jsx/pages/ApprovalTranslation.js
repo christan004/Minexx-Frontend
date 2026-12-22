@@ -160,6 +160,11 @@ const fr = {
   'System': 'Système',
   'Pending Approval': 'En attente d’approbation',
   'Not Approved': 'Non approuvé',
+  'Loading the approvals…': 'Chargement des approbations…',
+  'Loading records…': 'Chargement des enregistrements…',
+  'Loading your submissions…': 'Chargement de vos soumissions…',
+  'Loading the record…': 'Chargement de l’enregistrement…',
+  'Loading the file…': 'Chargement du fichier…',
 };
 
 export const getLanguage = () => {

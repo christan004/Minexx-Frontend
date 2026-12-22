@@ -226,3 +226,11 @@
 .aw-page .aw-xp-file-btn .fa { display: none; }
 .aw-modal .form-control[type='file'] { min-height: auto; }
 .aw-modal .alert-warning { background: var(--aw-warn-soft); border-color: var(--aw-warn-line); color: var(--aw-warn); }
+
+/* Loading skeleton (same look as Email Configuration and Odoo Logs) */
+.aw-bone { display: block; max-width: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--aw-border) 25%, var(--aw-panel-alt) 37%, var(--aw-border) 63%); background-size: 400% 100%; animation: aw-shimmer 1.4s ease infinite; }
+.aw-stat-n .aw-bone { display: inline-block; vertical-align: middle; }
+.aw-bone-pill { border-radius: 999px; }
+.aw-bone-thumb { border-radius: 8px; }
+@keyframes aw-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .aw-bone { animation: none; } }
