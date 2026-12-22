@@ -679,14 +679,11 @@ const Reports = ({ language, country }) => {
         const key = { production: 'production', bag: 'bags', processing: 'processing', proc_bag: 'bags_proc' }[moduleKey];
         return { ...current, [key]: (current[key] || []).map(mark) };
     });
-    // Production, Bags Produced, Processing and Bags Processed only show the status here:
-    // they are approved, disapproved and edited on the Approvals page.
-    const STATUS_ONLY = ['production', 'bag', 'processing', 'proc_bag'];
-    const decisionCell = (moduleKey, row, recordId) => {
-        if (!reviewOwner) return null;
-        const shown = STATUS_ONLY.includes(moduleKey) ? { ...row, canReviewApproval: false, canEditRecord: false } : row;
-        return <td><SubmissionDecision moduleKey={moduleKey} row={shown} recordId={recordId} onDecision={(id, status) => updateTraceDecision(moduleKey, id, status)} onEdited={() => loadReport()} /></td>;
-    };
+    // Only Blending keeps a Status column with decisions here. Production, Bags Produced, Processing
+    // and Bags Processed have no Status column: they are reviewed on the Approvals page.
+    const decisionCell = (moduleKey, row, recordId) => reviewOwner && moduleKey === 'blending'
+        ? <td><SubmissionDecision moduleKey={moduleKey} row={row} recordId={recordId} onDecision={(id, status) => updateTraceDecision(moduleKey, id, status)} onEdited={() => loadReport()} /></td>
+        : null;
     const rowHighlight = id => linkedRecord && String(id) === linkedRecord ? 'table-warning' : undefined;
 
     useEffect(() => {
@@ -3502,7 +3499,6 @@ const Reports = ({ language, country }) => {
                                                                                         <th className="text-center text-dark">
                                                                                             {t("Note")}
                                                                                         </th>
-                                                                                        {reviewOwner && <th className="text-center text-dark">Status</th>}
                                                                                         {canVerify && <th className="text-center text-dark">{t("Chain Verify")}</th>}
                                                                                     </tr>
                                                                                 </thead>
@@ -3651,7 +3647,6 @@ const Reports = ({ language, country }) => {
                                                                                                 <th className="text-center text-dark">
                                                                                                     {t("ProductionID")}
                                                                                                 </th>
-                                                                                                {reviewOwner && <th className="text-center text-dark">Status</th>}
                                                                                                 {canVerify && <th className="text-center text-dark">{t("Chain Verify")}</th>}
                                                                                             </tr>
                                                                                         </thead>
@@ -3837,7 +3832,6 @@ const Reports = ({ language, country }) => {
                                                                                                 <th className="text-center text-dark">
                                                                                                     {t("LotNumber")}
                                                                                                 </th>
-                                                                                                {reviewOwner && <th className="text-center text-dark">Status</th>}
                                                                                                 {canVerify && (
                                                                                                     <th className="text-center text-dark">{t("Chain Verify")}</th>
                                                                                                 )}
@@ -3970,7 +3964,6 @@ const Reports = ({ language, country }) => {
                                                                                                 <th className="text-center text-dark">
                                                                                                     {t("Grade")}
                                                                                                 </th>
-                                                                                                {reviewOwner && <th className="text-center text-dark">Status</th>}
                                                                                                 {canVerify && (
                                                                                                     <th className="text-center text-dark">{t("Chain Verify")}</th>
                                                                                                 )}
